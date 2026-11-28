@@ -160,6 +160,40 @@ function createChartExplainDragScenario(input?: { toolLocked?: boolean }) {
 }
 
 describe("setupEvents", () => {
+  it("keeps the vertical cursor and time on the same bar while price follows the pointer", () => {
+    const scenario = createChartExplainDragScenario();
+    const { state, canvas, x1 } = scenario;
+    state.drawings.activeTool = null;
+    const layout = Chart.computeLayout(state.config);
+    const axis = getAxis(state.config.xAxis, state.config.xAxis.activeId);
+    const x2 =
+      layout.areaX +
+      ordinalIndexToX(state.config, axis, layout.areaWidth, 10, 2);
+    try {
+      for (const [fraction, y, index, center] of [
+        [0.2, 100, 1, x1],
+        [0.35, 120, 1, x1],
+        [0.8, 130, 2, x2],
+      ] as const) {
+        canvas.dispatchEvent(
+          new MouseEvent("mousemove", {
+            clientX: x1 + fraction * (x2 - x1),
+            clientY: y,
+            bubbles: true,
+          }),
+        );
+        expect(state.crosshair).toMatchObject({
+          x: center,
+          y,
+          logicalIndex: index,
+          time: 1_700_000_000 + index * 86_400,
+        });
+      }
+    } finally {
+      scenario.cleanup();
+    }
+  });
+
   it.each([
     ["Line", "Line", "Histogram"],
     ["Histogram", "Line", "Line"],

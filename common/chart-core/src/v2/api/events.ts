@@ -2748,19 +2748,26 @@ export function setupEvents(config: EventsConfig): EventsController {
       ? (Cursor.magnetY(entry, magnetIndex, pt.y, magnetTarget) ?? pt.y)
       : pt.y;
 
+    const timeAxis = getAxis(state.config.xAxis, Series.getXAxisId(primary));
+    const snapToBar =
+      inPlot &&
+      !drawings?.activeTool &&
+      timeAxis.mode === "ordinal" &&
+      index >= 0 &&
+      index < primary.data.length;
+    const crosshairX = snapToBar
+      ? makeIndexToSeriesX(state, primary, layout)(index)
+      : pt.x;
     const clampedX = Math.max(
       layout.areaX,
-      Math.min(layout.areaX + layout.areaWidth, pt.x),
+      Math.min(layout.areaX + layout.areaWidth, crosshairX),
     );
     const clampedY = Math.max(0, Math.min(layout.areaHeight, y));
 
-    const firstSeries = primary;
     let time: Chart.CrosshairState["time"];
-    if (firstSeries && index >= 0 && index < firstSeries.data.length) {
-      const axis = getAxis(state.config.xAxis, Series.getXAxisId(firstSeries));
-      const xField = resolveField(firstSeries, "x", axis.field || "time");
-      const point = firstSeries.data[index] as
-        Record<string, unknown> | undefined;
+    if (index >= 0 && index < primary.data.length) {
+      const xField = resolveField(primary, "x", timeAxis.field || "time");
+      const point = primary.data[index] as Record<string, unknown> | undefined;
       if (point?.[xField] !== undefined) {
         time = point[xField] as Chart.CrosshairState["time"];
       }
