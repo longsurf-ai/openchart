@@ -528,12 +528,19 @@ export const CandlestickSeries = Series.define({
   },
 
   render(ctx, items, range, options) {
-    const opts = options as Series.CandlestickOptions;
+    const opts = options as Series.CandlestickOptions & {
+      barSpacing?: number;
+    };
     Draw.candlesticks(
       ctx,
       items as Render.Candlestick[],
       range,
       opts.selectionGlow,
+      {
+        barSpacing: opts.barSpacing,
+        wickVisible: opts.wickVisible,
+        borderVisible: opts.borderVisible,
+      },
     );
   },
 });

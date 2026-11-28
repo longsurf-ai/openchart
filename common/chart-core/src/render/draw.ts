@@ -196,28 +196,148 @@ export namespace Draw {
     ctx.restore();
   }
 
+  export type CandlestickDrawOptions = {
+    barSpacing?: number;
+    wickVisible?: boolean;
+    borderVisible?: boolean;
+  };
+
+  /**
+   * Compute crisp physical-pixel candlestick widths for a bar spacing and DPR.
+   * Ensures `(bodyWidthPx - wickWidthPx)` is even so wicks sit centered on bodies
+   * with zero 1px misalignment, and suppresses borders at dense zoom levels.
+   * @example const metrics = Draw.candlestickMetrics(1.5, 2);
+   */
+  export function candlestickMetrics(
+    barSpacing: number,
+    hRatio: number,
+  ): {
+    bodyWidthPx: number;
+    wickWidthPx: number;
+    showBorder: boolean;
+  } {
+    const ratio = Number.isFinite(hRatio) && hRatio > 0 ? hRatio : 1;
+    const spacing =
+      Number.isFinite(barSpacing) && barSpacing > 0 ? barSpacing : 6;
+    const spacingPx = spacing * ratio;
+    const wickWidthPx =
+      spacing < 3
+        ? 1
+        : Math.max(1, Math.min(Math.floor(ratio), Math.floor(spacingPx)));
+
+    const rawBodyPx =
+      spacing >= 4 ? Math.round(spacingPx * 0.8) : Math.floor(spacingPx * 0.75);
+    let bodyWidthPx = Math.max(wickWidthPx, rawBodyPx);
+
+    if (spacingPx >= wickWidthPx + 1) {
+      bodyWidthPx = Math.min(bodyWidthPx, Math.floor(spacingPx) - 1);
+    }
+    if ((bodyWidthPx - wickWidthPx) % 2 !== 0) {
+      bodyWidthPx = Math.max(wickWidthPx, bodyWidthPx - 1);
+    }
+
+    const showBorder = bodyWidthPx >= 3 * Math.max(1, Math.floor(ratio));
+    return { bodyWidthPx, wickWidthPx, showBorder };
+  }
+
+  function inferCandlestickSpacing(
+    items: Render.Candlestick[],
+    range: Render.Range,
+  ): number {
+    let minDiff = Infinity;
+    const limit = Math.min(range.to, range.from + 33);
+    for (let i = range.from + 1; i < limit; i++) {
+      const prev = items[i - 1];
+      const curr = items[i];
+      if (!prev || !curr || curr.index - prev.index !== 1) continue;
+      const diff = Math.abs(curr.x - prev.x);
+      if (Number.isFinite(diff) && diff > 0 && diff < minDiff) {
+        minDiff = diff;
+      }
+    }
+    if (Number.isFinite(minDiff)) return minDiff;
+    const first = items[range.from];
+    const width = first?.width;
+    return Number.isFinite(width) && width! > 0 ? width! / 0.8 : 6;
+  }
+
   // Draw candlesticks
   export function candlesticks(
     ctx: CanvasRenderingContext2D,
     items: Render.Candlestick[],
     range: Render.Range,
     selectionGlow?: SelectionGlowInput,
+    options?: CandlestickDrawOptions,
   ): void {
     if (range.to <= range.from) return;
 
+    const transform =
+      typeof ctx.getTransform === "function" ? ctx.getTransform() : undefined;
+    const hRatio =
+      transform && Number.isFinite(transform.a) && transform.a > 0
+        ? transform.a
+        : 1;
+    const vRatio =
+      transform && Number.isFinite(transform.d) && transform.d > 0
+        ? transform.d
+        : 1;
+
+    const barSpacing =
+      options?.barSpacing !== undefined &&
+      Number.isFinite(options.barSpacing) &&
+      options.barSpacing > 0
+        ? options.barSpacing
+        : inferCandlestickSpacing(items, range);
+
+    const { bodyWidthPx, wickWidthPx, showBorder } = candlestickMetrics(
+      barSpacing,
+      hRatio,
+    );
+    const wickVisible = options?.wickVisible !== false;
+    const drawBorder = options?.borderVisible !== false && showBorder;
+    const halfDeltaPx = (bodyWidthPx - wickWidthPx) / 2;
+    const halfWickPx = Math.floor(wickWidthPx / 2);
+    const minBodyHeightPx =
+      barSpacing < 2.5 ? 1 : Math.max(1, Math.round(vRatio));
+    const borderHPx = Math.max(1, Math.floor(hRatio));
+    const borderVPx = Math.max(1, Math.floor(vRatio));
+
     // Draw wicks first
-    for (let i = range.from; i < range.to; i++) {
-      const c = items[i];
-      if (!c || ![c.openY, c.highY, c.lowY, c.closeY].every(Number.isFinite))
-        continue;
+    if (wickVisible) {
+      for (let i = range.from; i < range.to; i++) {
+        const c = items[i];
+        if (!c || ![c.openY, c.highY, c.lowY, c.closeY].every(Number.isFinite))
+          continue;
 
-      const wickX = Math.round(c.x);
-      const top = Math.min(c.openY, c.closeY);
-      const bottom = Math.max(c.openY, c.closeY);
+        const centerPx = Math.round(c.x * hRatio);
+        const wickLeftPx = centerPx - halfWickPx;
+        const highPx = Math.round(c.highY * vRatio);
+        const lowPx = Math.round(c.lowY * vRatio);
+        const openPx = Math.round(c.openY * vRatio);
+        const closePx = Math.round(c.closeY * vRatio);
+        const topPx = Math.min(openPx, closePx);
+        const bottomPx = Math.max(openPx, closePx);
+        const bodyHeightPx = Math.max(minBodyHeightPx, bottomPx - topPx);
+        const bodyBottomPx = topPx + bodyHeightPx;
 
-      ctx.fillStyle = c.wickColor;
-      ctx.fillRect(wickX, c.highY, 1, top - c.highY);
-      ctx.fillRect(wickX, bottom, 1, c.lowY - bottom);
+        ctx.fillStyle = c.wickColor;
+        if (highPx < topPx) {
+          ctx.fillRect(
+            wickLeftPx / hRatio,
+            highPx / vRatio,
+            wickWidthPx / hRatio,
+            (topPx - highPx) / vRatio,
+          );
+        }
+        if (lowPx > bodyBottomPx) {
+          ctx.fillRect(
+            wickLeftPx / hRatio,
+            bodyBottomPx / vRatio,
+            wickWidthPx / hRatio,
+            (lowPx - bodyBottomPx) / vRatio,
+          );
+        }
+      }
     }
 
     // Draw bodies
@@ -226,17 +346,46 @@ export namespace Draw {
       if (!c || ![c.openY, c.highY, c.lowY, c.closeY].every(Number.isFinite))
         continue;
 
-      const left = Math.round(c.x - c.width / 2);
-      const top = Math.min(c.openY, c.closeY);
-      const bottom = Math.max(c.openY, c.closeY);
-      const height = Math.max(1, bottom - top);
+      const centerPx = Math.round(c.x * hRatio);
+      const wickLeftPx = centerPx - halfWickPx;
+      const bodyLeftPx = wickLeftPx - halfDeltaPx;
+      const openPx = Math.round(c.openY * vRatio);
+      const closePx = Math.round(c.closeY * vRatio);
+      const topPx = Math.min(openPx, closePx);
+      const bottomPx = Math.max(openPx, closePx);
+      const bodyHeightPx = Math.max(minBodyHeightPx, bottomPx - topPx);
+      const bodyBottomPx = topPx + bodyHeightPx;
 
       ctx.fillStyle = c.color;
-      ctx.fillRect(left, top, c.width, height);
+      ctx.fillRect(
+        bodyLeftPx / hRatio,
+        topPx / vRatio,
+        bodyWidthPx / hRatio,
+        bodyHeightPx / vRatio,
+      );
 
-      if (c.borderColor !== c.color) {
-        ctx.strokeStyle = c.borderColor;
-        ctx.strokeRect(left, top, c.width, height);
+      if (
+        drawBorder &&
+        c.borderColor !== c.color &&
+        bodyWidthPx >= borderHPx * 2 &&
+        bodyHeightPx >= borderVPx * 2
+      ) {
+        ctx.fillStyle = c.borderColor;
+        const bx = bodyLeftPx / hRatio;
+        const by = topPx / vRatio;
+        const bw = bodyWidthPx / hRatio;
+        const bh = bodyHeightPx / vRatio;
+        const th = borderVPx / vRatio;
+        const tw = borderHPx / hRatio;
+        ctx.fillRect(bx, by, bw, th);
+        ctx.fillRect(bx, (bodyBottomPx - borderVPx) / vRatio, bw, th);
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.fillRect(
+          (bodyLeftPx + bodyWidthPx - borderHPx) / hRatio,
+          by,
+          tw,
+          bh,
+        );
       }
     }
 
@@ -276,21 +425,22 @@ export namespace Draw {
         if (!c || ![c.openY, c.highY, c.lowY, c.closeY].every(Number.isFinite))
           continue;
 
-        const wickX = Math.round(c.x) + 0.5;
-        const left = Math.round(c.x - c.width / 2);
+        const centerPx = Math.round(c.x * hRatio);
+        const wickLeftPx = centerPx - halfWickPx;
+        const bodyLeftPx = wickLeftPx - halfDeltaPx;
+        const wickX = (wickLeftPx + wickWidthPx / 2) / hRatio;
+        const left = bodyLeftPx / hRatio;
         const top = Math.min(c.openY, c.closeY);
         const bottom = Math.max(c.openY, c.closeY);
-        const width = Math.max(1, c.width);
+        const width = Math.max(1, bodyWidthPx / hRatio);
         const height = Math.max(1, bottom - top);
-        const wickTop = Math.min(c.openY, c.closeY);
-        const wickBottom = Math.max(c.openY, c.closeY);
 
-        if (c.highY < wickTop) {
+        if (wickVisible && c.highY < top) {
           ctx.moveTo(wickX, c.highY);
-          ctx.lineTo(wickX, wickTop);
+          ctx.lineTo(wickX, top);
         }
-        if (c.lowY > wickBottom) {
-          ctx.moveTo(wickX, wickBottom);
+        if (wickVisible && c.lowY > bottom) {
+          ctx.moveTo(wickX, bottom);
           ctx.lineTo(wickX, c.lowY);
         }
 

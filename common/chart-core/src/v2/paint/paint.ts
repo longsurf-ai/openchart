@@ -99,6 +99,7 @@ type SeriesXRuntime = {
   xPositions: number[];
   range: Render.Range;
   barWidth: number;
+  barSpacing?: number;
 };
 
 type SeriesModeTransform = {
@@ -1967,6 +1968,7 @@ function buildSeriesXRuntimes(
           xPositions,
           range: clampedRange,
           barWidth,
+          barSpacing: axis.spacing.barSpacing,
         });
         seriesRanges.set(series.id, clampedRange);
       }
@@ -2017,6 +2019,7 @@ function buildSeriesXRuntimes(
         xPositions,
         range,
         barWidth,
+        barSpacing: barWidth / 0.8,
       });
       seriesRanges.set(series.id, range);
     }
@@ -3082,9 +3085,14 @@ export function repaint(
     const visRange = { from: 0, to: items.length };
     const renderOptions = (() => {
       const base = s.options as Record<string, unknown>;
-      if (focusedSeriesId !== s.id || xRuntime.range.to <= xRuntime.range.from)
-        return base;
-      return focusedRenderOptions(s, base);
+      const emphasized =
+        focusedSeriesId !== s.id || xRuntime.range.to <= xRuntime.range.from
+          ? base
+          : focusedRenderOptions(s, base);
+      if (s.type === "Candlestick" && xRuntime.barSpacing !== undefined) {
+        return { ...emphasized, barSpacing: xRuntime.barSpacing };
+      }
+      return emphasized;
     })();
     const paneRect = paneRectForSeries(s.id);
     // The primitives' top layer runs only after every series contributes, so
