@@ -194,6 +194,44 @@ describe("setupEvents", () => {
     }
   });
 
+  it("snaps to displaced study rows and tracks the pointer in empty slots", () => {
+    const { state, canvas, cleanup } = createChartExplainDragScenario();
+    try {
+      state.drawings.activeTool = null;
+      state.lockedSeriesId = "main";
+      ChartStateUtils.applySeriesOptions(state, "main", { xOffset: 3 });
+      const axis = getAxis(state.config.xAxis);
+      axis.spacing.rightOffset = 100;
+      axis.spacing.barSpacing = 8;
+      const layout = Chart.computeLayout(state.config);
+      // Ten rows shifted by three occupy slots 3 through 12.
+      for (const [slot, hasRow] of [
+        [11, true],
+        [1, false],
+        [13, false],
+      ] as const) {
+        const center =
+          layout.areaX +
+          ordinalIndexToX(state.config, axis, layout.areaWidth, 10, slot);
+        const pointer = center + 2;
+        canvas.dispatchEvent(
+          new MouseEvent("mousemove", {
+            clientX: pointer,
+            clientY: 140,
+            bubbles: true,
+          }),
+        );
+        expect(state.crosshair).toMatchObject({
+          visible: true,
+          logicalIndex: slot,
+          x: hasRow ? center : pointer,
+        });
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
   it.each([
     ["Line", "Line", "Histogram"],
     ["Histogram", "Line", "Line"],

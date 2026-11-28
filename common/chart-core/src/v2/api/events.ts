@@ -2749,12 +2749,14 @@ export function setupEvents(config: EventsConfig): EventsController {
       : pt.y;
 
     const timeAxis = getAxis(state.config.xAxis, Series.getXAxisId(primary));
+    // A displaced study paints its source row at a different ordinal slot.
+    const sourceIndex = index - Number(primary.options.xOffset ?? 0);
     const snapToBar =
       inPlot &&
       !drawings?.activeTool &&
       timeAxis.mode === "ordinal" &&
-      index >= 0 &&
-      index < primary.data.length;
+      sourceIndex >= 0 &&
+      sourceIndex < primary.data.length;
     const crosshairX = snapToBar
       ? makeIndexToSeriesX(state, primary, layout)(index)
       : pt.x;
