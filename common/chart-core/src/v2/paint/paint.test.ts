@@ -4,6 +4,7 @@
 import { Schema } from "effect";
 import { ProviderListing } from "@openchart/chart-core/market/provider-listing";
 import { describe, expect, it, vi } from "vitest";
+import { Draw } from "../../render/draw";
 import { Invalidate } from "@openchart/chart-core/invalidate";
 import { ChartAnnotation } from "@openchart/chart-core/annotation";
 import { CoordSys } from "@openchart/chart-core/coord";
@@ -657,6 +658,36 @@ describe("paint mode transforms", () => {
     expect(transforms.get(auxId)?.value(120)).toBe(300);
   });
 });
+
+it.each([2, 2.5])(
+  "preserves fractional ordinal candle centers through bitmap projection at %sx",
+  (ratio) => {
+    const data = Array.from({ length: 100 }, (_, index) => ({
+      time: index + 1,
+      open: 1,
+      close: 2,
+      low: 0,
+      high: 3,
+    }));
+    const state = createState({
+      series: { main: { type: "Candlestick", data } },
+    });
+    const spacing = 1.883;
+    state.config.xAxis.axes[0]!.spacing.barSpacing = spacing;
+    const series = __testing
+      .buildSeriesXRuntimes(state, ChartStateModel.seriesValues(state), 0, 220)
+      .seriesMap.get("main")!;
+    const project = series.candleXFn!;
+    const { bodyWidthPx } = Draw.candlestickMetrics(spacing, ratio);
+    for (let index = 1; index < data.length; index++) {
+      expect(project(index) - project(index - 1)).toBeCloseTo(spacing);
+      expect(
+        Math.round(project(index) * ratio) -
+          Math.round(project(index - 1) * ratio),
+      ).toBeGreaterThanOrEqual(bodyWidthPx);
+    }
+  },
+);
 
 it("projects plot offsets into future ordinal space without changing market rows", () => {
   const data = Array.from({ length: 10 }, (_, index) => ({

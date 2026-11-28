@@ -302,17 +302,26 @@ export namespace Draw {
     const borderHPx = Math.max(1, Math.floor(hRatio));
     const borderVPx = Math.max(1, Math.floor(vRatio));
 
+    // Clip a shared left edge, retaining one pixel when both centers coincide.
+    function clippedLeft(left: number, end: number, previousEnd: number) {
+      return Math.min(end - 1, Math.max(left, previousEnd));
+    }
+
     // Draw wicks first
     if (wickVisible) {
+      let previousEnd = -Infinity;
       for (let i = range.from; i < range.to; i++) {
         const c = items[i];
         if (!c || ![c.openY, c.highY, c.lowY, c.closeY].every(Number.isFinite))
           continue;
 
         const centerPx = Math.round(c.x * hRatio);
-        const wickLeftPx = centerPx - halfWickPx;
-        const highPx = Math.round(c.highY * vRatio);
-        const lowPx = Math.round(c.lowY * vRatio);
+        const left = centerPx - halfWickPx;
+        const end = left + wickWidthPx;
+        const wickLeftPx = clippedLeft(left, end, previousEnd);
+        previousEnd = end;
+        const highPx = Math.round(Math.min(c.highY, c.lowY) * vRatio);
+        const lowPx = Math.round(Math.max(c.highY, c.lowY) * vRatio);
         const openPx = Math.round(c.openY * vRatio);
         const closePx = Math.round(c.closeY * vRatio);
         const topPx = Math.min(openPx, closePx);
@@ -325,7 +334,7 @@ export namespace Draw {
           ctx.fillRect(
             wickLeftPx / hRatio,
             highPx / vRatio,
-            wickWidthPx / hRatio,
+            (end - wickLeftPx) / hRatio,
             (topPx - highPx) / vRatio,
           );
         }
@@ -333,7 +342,7 @@ export namespace Draw {
           ctx.fillRect(
             wickLeftPx / hRatio,
             bodyBottomPx / vRatio,
-            wickWidthPx / hRatio,
+            (end - wickLeftPx) / hRatio,
             (lowPx - bodyBottomPx) / vRatio,
           );
         }
@@ -341,6 +350,7 @@ export namespace Draw {
     }
 
     // Draw bodies
+    let previousBodyEnd = -Infinity;
     for (let i = range.from; i < range.to; i++) {
       const c = items[i];
       if (!c || ![c.openY, c.highY, c.lowY, c.closeY].every(Number.isFinite))
@@ -348,7 +358,11 @@ export namespace Draw {
 
       const centerPx = Math.round(c.x * hRatio);
       const wickLeftPx = centerPx - halfWickPx;
-      const bodyLeftPx = wickLeftPx - halfDeltaPx;
+      const left = wickLeftPx - halfDeltaPx;
+      const end = left + bodyWidthPx;
+      const bodyLeftPx = clippedLeft(left, end, previousBodyEnd);
+      const visibleWidthPx = end - bodyLeftPx;
+      previousBodyEnd = end;
       const openPx = Math.round(c.openY * vRatio);
       const closePx = Math.round(c.closeY * vRatio);
       const topPx = Math.min(openPx, closePx);
@@ -360,32 +374,27 @@ export namespace Draw {
       ctx.fillRect(
         bodyLeftPx / hRatio,
         topPx / vRatio,
-        bodyWidthPx / hRatio,
+        visibleWidthPx / hRatio,
         bodyHeightPx / vRatio,
       );
 
       if (
         drawBorder &&
         c.borderColor !== c.color &&
-        bodyWidthPx >= borderHPx * 2 &&
+        visibleWidthPx >= borderHPx * 2 &&
         bodyHeightPx >= borderVPx * 2
       ) {
         ctx.fillStyle = c.borderColor;
         const bx = bodyLeftPx / hRatio;
         const by = topPx / vRatio;
-        const bw = bodyWidthPx / hRatio;
+        const bw = visibleWidthPx / hRatio;
         const bh = bodyHeightPx / vRatio;
         const th = borderVPx / vRatio;
         const tw = borderHPx / hRatio;
         ctx.fillRect(bx, by, bw, th);
         ctx.fillRect(bx, (bodyBottomPx - borderVPx) / vRatio, bw, th);
         ctx.fillRect(bx, by, tw, bh);
-        ctx.fillRect(
-          (bodyLeftPx + bodyWidthPx - borderHPx) / hRatio,
-          by,
-          tw,
-          bh,
-        );
+        ctx.fillRect((end - borderHPx) / hRatio, by, tw, bh);
       }
     }
 
@@ -435,13 +444,15 @@ export namespace Draw {
         const width = Math.max(1, bodyWidthPx / hRatio);
         const height = Math.max(1, bottom - top);
 
-        if (wickVisible && c.highY < top) {
-          ctx.moveTo(wickX, c.highY);
+        const high = Math.min(c.highY, c.lowY);
+        const low = Math.max(c.highY, c.lowY);
+        if (wickVisible && high < top) {
+          ctx.moveTo(wickX, high);
           ctx.lineTo(wickX, top);
         }
-        if (wickVisible && c.lowY > bottom) {
+        if (wickVisible && low > bottom) {
           ctx.moveTo(wickX, bottom);
-          ctx.lineTo(wickX, c.lowY);
+          ctx.lineTo(wickX, low);
         }
 
         ctx.rect(

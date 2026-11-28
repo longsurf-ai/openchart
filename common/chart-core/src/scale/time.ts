@@ -38,10 +38,21 @@ export namespace TimeScale {
   });
   export type Range = z.infer<typeof Range>;
 
-  export function indexToX(state: State, idx: number, total: number): Coord {
+  /** Project a bar center before a bitmap renderer snaps it to device pixels.
+   * @example const x = TimeScale.indexToFractionalX(scale, index, count);
+   */
+  export function indexToFractionalX(
+    state: State,
+    idx: number,
+    total: number,
+  ): Coord {
     const rightEdge = state.width - state.rightOffset;
     const x = rightEdge - (total - 1 - idx) * state.barSpacing;
-    return coord(Math.round(x));
+    return coord(x);
+  }
+
+  export function indexToX(state: State, idx: number, total: number): Coord {
+    return coord(Math.round(indexToFractionalX(state, idx, total)));
   }
 
   export function xToIndex(state: State, x: number, total: number): Logical {

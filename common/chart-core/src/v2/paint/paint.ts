@@ -100,6 +100,7 @@ type SeriesXRuntime = {
   range: Render.Range;
   barWidth: number;
   barSpacing?: number;
+  candleXFn?: (index: number) => number;
 };
 
 type SeriesModeTransform = {
@@ -1969,6 +1970,8 @@ function buildSeriesXRuntimes(
           range: clampedRange,
           barWidth,
           barSpacing: axis.spacing.barSpacing,
+          candleXFn: (index) =>
+            areaX + TimeScale.indexToFractionalX(scale, index + offset, len),
         });
         seriesRanges.set(series.id, clampedRange);
       }
@@ -3018,7 +3021,9 @@ export function repaint(
         s.type,
         s.data,
         { ...xRuntime.range, buffer },
-        xRuntime.xFn,
+        s.type === "Candlestick"
+          ? (xRuntime.candleXFn ?? xRuntime.xFn)
+          : xRuntime.xFn,
       );
       const shouldTransformMode =
         !!axis &&

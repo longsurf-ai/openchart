@@ -133,6 +133,62 @@ describe("Draw.candlesticks", () => {
     expect(wicks[2]!.w).toBe(bodies[1]!.w);
   });
 
+  it("draws both wicks when a negative baseline reverses the projected extrema", () => {
+    const { ctx, rects } = createRecordingContext(2);
+    const candle = {
+      ...sampleCandles[0]!,
+      highY: 140,
+      lowY: 100,
+      openY: 120,
+      closeY: 110,
+    };
+    Draw.candlesticks(ctx, [candle], { from: 0, to: 1 });
+    expect(
+      rects
+        .filter((r) => r.fillStyle === candle.wickColor)
+        .map((r) => [r.y, r.h]),
+    ).toEqual([
+      [100, 10],
+      [120, 20],
+    ]);
+  });
+
+  it("clips overlapping wick and body edges, including borders, to the remaining columns", () => {
+    const { ctx, rects } = createRecordingContext(2);
+    const candles = sampleCandles.map((c, i) => ({ ...c, x: 100 + i * 0.5 }));
+    Draw.candlesticks(ctx, candles, { from: 0, to: 2 }, undefined, {
+      barSpacing: 8,
+    });
+    for (const field of ["wickColor", "color", "borderColor"] as const) {
+      const left = rects.filter((r) => r.fillStyle === candles[0]![field]);
+      const right = rects.filter((r) => r.fillStyle === candles[1]![field]);
+      // A clipped body narrower than two border strips cannot carry a border.
+      if (field === "borderColor") {
+        expect(right).toHaveLength(0);
+        continue;
+      }
+      expect(right.length).toBeGreaterThan(0);
+      expect(right[0]!.x).toBeGreaterThanOrEqual(left[0]!.x + left[0]!.w);
+      expect(right[0]!.w).toBe(0.5);
+    }
+  });
+
+  it("keeps a pixel when consecutive centers land on the same bitmap column", () => {
+    const { ctx, rects } = createRecordingContext(2);
+    const candles = sampleCandles.map((c) => ({ ...c, x: 100 }));
+    Draw.candlesticks(ctx, candles, { from: 0, to: 2 }, undefined, {
+      barSpacing: 0.5,
+    });
+    expect(
+      rects
+        .filter((r) => candles.some((c) => c.color === r.fillStyle))
+        .map((r) => [r.x, r.w]),
+    ).toEqual([
+      [100, 0.5],
+      [100, 0.5],
+    ]);
+  });
+
   it("respects wickVisible and borderVisible options at normal zoom", () => {
     const withAll = createRecordingContext(1);
     Draw.candlesticks(
