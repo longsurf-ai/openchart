@@ -7,6 +7,7 @@ import type { AvailableModel } from "./model-provider";
 import {
   CLAUDE_CODE,
   CODEX,
+  OLLAMA,
   TIER1,
   TIER2,
   TIER3,
@@ -192,5 +193,27 @@ describe("logical model tiers", () => {
         models: [model("future-model", CODEX)],
       })[0]?.models,
     ).toEqual([]);
+  });
+
+  it("lists every discovered model explicitly for local catalog providers", () => {
+    const choices = modelChoices({
+      id: OLLAMA,
+      name: "Ollama",
+      models: [
+        model("glm-5.4:cloud", OLLAMA),
+        model("glm-5.3-flash:cloud", OLLAMA),
+        model("qwen3:1.7b", OLLAMA),
+      ],
+    })[0]!.models;
+    // Native IDs stay native; no tier alias collapses the curated catalog.
+    expect(choices.map(({ id }) => id)).toEqual([
+      "glm-5.4:cloud",
+      "glm-5.3-flash:cloud",
+      "qwen3:1.7b",
+    ]);
+    expect(
+      choices.map((choice) => choice.explicit),
+      "every local model is one explicit menu choice",
+    ).toEqual([true, true, true]);
   });
 });

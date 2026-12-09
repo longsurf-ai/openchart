@@ -21,6 +21,7 @@ import {
   CODEX,
   CLAUDE_CODE,
   GROK,
+  OLLAMA,
 } from "@openchart/models/model-tiers";
 import { createInstallations, installationTask } from "./installation";
 import type { RuntimeArtifact } from "./manifest";
@@ -226,4 +227,13 @@ test("an architecture change requires installation under the new target", async 
   );
   expect(await next.installed(CODEX)).toBe(false);
   expect(await next.installed(CLAUDE_CODE)).toBe(false);
+});
+
+test("providers without pins report unmanaged downloads", async () => {
+  const f = await fixture();
+  const { installable, executables } = createInstallations(f.root, undefined, "darwin-arm64");
+  expect(installable(CODEX)).toBe(true);
+  // Ollama is a local server the app never downloads.
+  expect(installable(OLLAMA)).toBe(false);
+  expect(executables[OLLAMA]).toContain("unavailable");
 });

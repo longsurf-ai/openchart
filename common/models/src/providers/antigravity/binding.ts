@@ -282,4 +282,5 @@ export const antigravity = {
   createModelProvider: createAntigravityModelProvider,
   requestOptions: antigravityRequestOptions,
   defaultOptions,
+  executesHostTools: true,
 } satisfies NativeProvider;

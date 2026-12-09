@@ -4,6 +4,7 @@ import {
   CLAUDE_CODE,
   CODEX,
   GROK,
+  OLLAMA,
   TIER1,
   TIER4,
   classifyModels,
@@ -103,12 +104,18 @@ function fixture(initial: unknown = {}) {
   const codex = binding(CODEX, [model]);
   const claude = binding(CLAUDE_CODE);
   claude.native.discover.mockResolvedValue({ status: "not_installed" });
+  // Ollama probes the network; tests pin it down like a binary that is absent.
+  const ollama = binding(OLLAMA);
+  ollama.native.discover.mockResolvedValue({ status: "not_installed" });
   const createCodex = vi
     .spyOn(NATIVE_PROVIDERS[CODEX], "createModelProvider")
     .mockReturnValue(codex.native);
   const createClaude = vi
     .spyOn(NATIVE_PROVIDERS[CLAUDE_CODE], "createModelProvider")
     .mockReturnValue(claude.native);
+  const createOllama = vi
+    .spyOn(NATIVE_PROVIDERS[OLLAMA], "createModelProvider")
+    .mockReturnValue(ollama.native);
   const catalog = { get: vi.fn(async () => ({})) };
   vi.spyOn(ModelsDev, "create").mockReturnValue(catalog);
   const snapshots = Effect.runSync(
@@ -135,20 +142,32 @@ function fixture(initial: unknown = {}) {
     runtime.runPromise(
       SubscriptionRef.set(snapshots, ConfigProvider.fromUnknown(settings)),
     );
-  return { runtime, codex, claude, createCodex, createClaude, catalog, update };
+  return {
+    runtime,
+    codex,
+    claude,
+    ollama,
+    createCodex,
+    createClaude,
+    createOllama,
+    catalog,
+    update,
+  };
 }
 
-test("constructs both bindings lazily without discovery and borrows the SDK without inference", async () => {
+test("constructs bindings lazily without discovery and borrows the SDK without inference", async () => {
   const f = fixture();
   expect(f.createCodex).not.toHaveBeenCalled();
   const service = await f.runtime.runPromise(Models.Service);
   for (const [create, id] of [
     [f.createCodex, CODEX],
     [f.createClaude, CLAUDE_CODE],
+    [f.createOllama, OLLAMA],
   ] as const) {
     expect(create).toHaveBeenCalledExactlyOnceWith(
       f.catalog,
       expect.stringContaining(`/unused/providers/${id}/`),
+      { enabled: true },
     );
   }
   for (let i = 0; i < 2; i++) {
@@ -663,6 +682,7 @@ test("model settings expose only native providers", () => {
     [CLAUDE_CODE]: { enabled: true },
     [ANTIGRAVITY]: { enabled: true },
     [GROK]: { enabled: true },
+    [OLLAMA]: { enabled: true },
   });
   expect(() =>
     decode({ providers: { "openai-compatible": { enabled: true } } }),

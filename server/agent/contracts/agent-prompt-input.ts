@@ -1,22 +1,23 @@
 // Purpose: Owns the sole frontend Agent prompt input contract.
 
 import { Schema, Struct } from "effect";
-import {
-  MODEL_PROVIDER_IDS,
-  MODEL_TIER_IDS,
-} from "@openchart/models/model-tiers";
+import { MODEL_PROVIDER_IDS } from "@openchart/models/model-tiers";
 import * as Part from "./part";
 
-/** Supported provider and logical tier frozen into an accepted prompt. */
+/**
+ * Supported provider and product model selection frozen into an accepted prompt.
+ * `modelID` accepts the five logical tiers and, for providers that list their
+ * concrete models, an explicit native model ID; execution resolves either.
+ */
 export const AgentPromptModel = Schema.Struct({
   providerID: Schema.Literals(MODEL_PROVIDER_IDS),
-  modelID: Schema.Literals(MODEL_TIER_IDS),
+  modelID: Schema.String.check(Schema.isMinLength(1)),
   selectedVariant: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
 })
   .mapFields(Struct.map(Schema.mutableKey))
   .annotate({ parseOptions: { onExcessProperty: "error" } });
 
-/** Product model selection; execution resolves its tier to a native SDK model. */
+/** Product model selection; execution resolves tiers and explicit IDs. */
 export type AgentPromptModel = typeof AgentPromptModel.Type;
 
 function toPromptPartInput<
@@ -128,9 +129,9 @@ function refineAgentPromptParts(input: {
  * |-- agent                      Agent selected to handle this request
  * |-- workspaceId?               Workspace selection; parent or Home default if omitted
  * |-- model                      Product model selection for this run
- * |   |-- providerID             Supported provider identity
- * |   |-- modelID                Logical tier1 through tier5
- * |   `-- selectedVariant?       Variant when explicitly selected
+ *   |-- providerID               Supported provider identity
+ *   |-- modelID                  Logical tier1..tier5, or an explicit model ID
+ *   `-- selectedVariant?         Variant when explicitly selected
  * `-- parts[]                    Ordered, non-empty input content / intent
  *     |-- text                   Prompt text
  *     |-- file                   File or image attachment

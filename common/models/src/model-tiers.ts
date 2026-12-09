@@ -11,6 +11,8 @@ export const CLAUDE_CODE = "claude-code" as const;
 export const ANTIGRAVITY = "antigravity" as const;
 /** Grok CLI provider identity. */
 export const GROK = "grok" as const;
+/** Ollama local server provider identity. */
+export const OLLAMA = "ollama" as const;
 
 /** Providers accepted by product prompts and model selectors. */
 export const MODEL_PROVIDER_IDS = [
@@ -18,7 +20,16 @@ export const MODEL_PROVIDER_IDS = [
   CLAUDE_CODE,
   ANTIGRAVITY,
   GROK,
+  OLLAMA,
 ] as const;
+
+/**
+ * Providers whose model menus list every discovered model under its native ID
+ * instead of the five tier aliases. Local model servers carry catalogs the owner
+ * curates, so a size alias would collapse the model they installed on purpose
+ * into whichever larger one shares its bucket.
+ */
+export const EXPLICIT_MODEL_MENUS = [OLLAMA] as const;
 
 /** Supported native provider identity, independent of enablement and discovery. */
 export type NativeProviderID = (typeof MODEL_PROVIDER_IDS)[number];
@@ -116,19 +127,56 @@ export function resolveModelTier(
   return undefined;
 }
 
+/** The wire shape serializes readonly fields mutable; menus mirror it. */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
 /**
- * Projects supported providers into tier-only picker choices, including downward fallbacks.
- * Tier choices retain the resolved model's native name and metadata.
- * Execution resolves the ID again; menus can use the actual tier to hide absent tiers.
+ * One picker choice's model entry: the model as discovered, its provider, and
+ * either a tier alias ID (CLI providers) or the native ID with `explicit: true`
+ * (local catalogs). `explicit` distinguishes the two menus; both resolve through
+ * `Models.getModel`.
+ */
+export type ModelMenuModel = Mutable<AvailableModel> & {
+  providerID: (typeof MODEL_PROVIDER_IDS)[number];
+  id: string;
+  explicit?: boolean;
+};
+
+export interface ModelMenu {
+  readonly id: (typeof MODEL_PROVIDER_IDS)[number];
+  readonly name: string;
+  readonly models: ModelMenuModel[];
+}
+
+/**
+ * Projects supported providers into picker choices. CLI providers offer tier
+ * aliases only, including downward fallbacks; tier choices retain the resolved
+ * model's native name and metadata. Providers in {@link EXPLICIT_MODEL_MENUS}
+ * offer every discovered model under its native ID, keeping each tier number
+ * for fallback resolution of saved selections. Execution resolves either ID
+ * again (see `Models.getModel`); menus can use the actual tier to hide absent tiers.
  * @example const choices = providers.flatMap(modelChoices);
  */
 export function modelChoices(provider: {
   readonly id: string;
   readonly name: string;
   readonly models: readonly AvailableModel[];
-}) {
+}): ModelMenu[] {
   const providerID = MODEL_PROVIDER_IDS.find((id) => id === provider.id);
   if (!providerID) return [];
+  if ((EXPLICIT_MODEL_MENUS as readonly string[]).includes(providerID))
+    return [
+      {
+        id: providerID,
+        name: provider.name,
+        models: provider.models.map<ModelMenuModel>((model) => ({
+          ...model,
+          providerID,
+          id: model.id,
+          explicit: true,
+        })),
+      },
+    ];
   return [
     {
       id: providerID,
@@ -136,7 +184,7 @@ export function modelChoices(provider: {
       models: [...MODEL_TIER_IDS].reverse().flatMap((id) => {
         const model = resolveModelTier(providerID, id, provider.models);
         if (!model) return [];
-        return [{ ...model, providerID, id }];
+        return [{ ...model, providerID, id } as ModelMenuModel];
       }),
     },
   ];

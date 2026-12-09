@@ -4,6 +4,7 @@ import {
   CLAUDE_CODE,
   CODEX,
   GROK,
+  OLLAMA,
   type NativeProviderID,
 } from "@openchart/models/model-tiers";
 import { Check } from "lucide-react";
@@ -64,7 +65,11 @@ function AgentColumn({
             Connected <Check className="size-4" aria-hidden="true" />
           </p>
         ) : (
-          <ProviderSetupAction controls={controls} className="w-full" />
+          <ProviderSetupAction
+            providerID={providerID}
+            controls={controls}
+            className="w-full"
+          />
         )}
         <div className="text-left">
           <SetupProgress providerID={providerID} controls={controls} />
@@ -76,8 +81,9 @@ function AgentColumn({
 
 /**
  * The starter workflow's first page: Claude Code, Codex, Antigravity and Grok connect
- * on their own when already signed in, otherwise the user signs in here. Other
- * agents are listed as coming soon. Closing or skipping continues the tour.
+ * on their own when already signed in, otherwise the user signs in here. Ollama is
+ * connected once its local server answers; other agents are listed as coming soon.
+ * Closing or skipping continues the tour.
  * @example <ConnectAgentsPage transport={transport} onDone={next} />
  */
 export function ConnectAgentsPage({ transport, onDone }: OnboardingPageProps) {
@@ -85,14 +91,16 @@ export function ConnectAgentsPage({ transport, onDone }: OnboardingPageProps) {
   const codex = useNativeProvider(CODEX, transport);
   const antigravity = useNativeProvider(ANTIGRAVITY, transport);
   const grok = useNativeProvider(GROK, transport);
+  // Ollama has no account: it is connected the moment its server answers.
+  const ollama = useNativeProvider(OLLAMA, transport);
   const moreAgents = useId();
-  const connected = [claude, codex, antigravity, grok].some(
+  const connected = [claude, codex, antigravity, grok, ollama].some(
     ({ discovery }) => discovery.data?.status === "ready",
   );
   return (
     <Dialog open onOpenChange={(open) => !open && onDone()}>
       <DialogContent
-        className="gap-8 p-8 sm:max-w-3xl lg:max-w-4xl xl:max-w-4xl"
+        className="gap-8 p-8 sm:max-w-3xl lg:max-w-4xl xl:max-w-5xl"
         onInteractOutside={(event) => event.preventDefault()}
       >
         <div className="space-y-2 text-center">
@@ -104,11 +112,12 @@ export function ConnectAgentsPage({ transport, onDone }: OnboardingPageProps) {
             already have.
           </DialogDescription>
         </div>
-        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
           <AgentColumn providerID={CLAUDE_CODE} controls={claude} />
           <AgentColumn providerID={CODEX} controls={codex} />
           <AgentColumn providerID={ANTIGRAVITY} controls={antigravity} />
           <AgentColumn providerID={GROK} controls={grok} />
+          <AgentColumn providerID={OLLAMA} controls={ollama} />
         </div>
         <section aria-labelledby={moreAgents} className="space-y-5">
           <h3

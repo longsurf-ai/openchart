@@ -155,10 +155,15 @@ export const makeProviderSetup = Effect.fn("Models.onboarding")(function* (
     yield* Effect.forEach(
       MODEL_PROVIDER_IDS,
       (providerID) =>
-        installationTask(() => installations.installed(providerID)).pipe(
-          Effect.flatMap((installed) =>
-            installed ? Effect.void : start(providerID, "install"),
-          ),
+        // Providers without managed downloads (Ollama) reconcile by discovery alone.
+        (installations.installable(providerID)
+          ? installationTask(() => installations.installed(providerID)).pipe(
+              Effect.flatMap((installed) =>
+                installed ? Effect.void : start(providerID, "install"),
+              ),
+            )
+          : Effect.void
+        ).pipe(
           Effect.catch((error) =>
             Effect.gen(function* () {
               if (jobs.has(providerID)) return;

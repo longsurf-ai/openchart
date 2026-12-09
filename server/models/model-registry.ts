@@ -42,6 +42,7 @@ export const createRegistry = Effect.fn("Models.createRegistry")(function* (
     const binding = NATIVE_PROVIDERS[id].createModelProvider(
       catalog,
       executables[id],
+      settings[id],
     );
     bindings.set(id, binding);
     assertTrue(binding.id === id, `Binding provider ID does not match: ${id}`);

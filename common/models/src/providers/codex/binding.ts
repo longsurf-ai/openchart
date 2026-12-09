@@ -384,4 +384,5 @@ export const codex = {
   createModelProvider: createCodexModelProvider,
   requestOptions: codexRequestOptions,
   defaultOptions,
+  executesHostTools: true,
 } satisfies NativeProvider;

@@ -4,12 +4,14 @@ import {
   CLAUDE_CODE,
   CODEX,
   GROK,
+  OLLAMA,
   type NativeProviderID,
 } from "@openchart/models/model-tiers";
 import type { ComponentType } from "react";
 import {
   ClaudeLogo,
   OpenAILogo,
+  OllamaLogo,
   type LogoProps,
 } from "@openchart/app/components/ui/model-selector/logos";
 import { AntigravityLogo } from "@openchart/app/components/ui/brand/antigravity-logo";
@@ -44,6 +46,7 @@ export const NATIVE_PROVIDER_BRANDS: Readonly<
     Logo: AntigravityLogo,
   },
   [GROK]: { name: "Grok", agent: "Grok", Logo: GrokLogo },
+  [OLLAMA]: { name: "Ollama", agent: "Ollama", Logo: OllamaLogo },
 };
 
 /**

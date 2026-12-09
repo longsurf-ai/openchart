@@ -29,7 +29,8 @@ export type RuntimeManifest<Id extends string> = Readonly<
  * Platform-specific pins. Update Claude SDK dependencies together with its artifacts.
  * Antigravity publishes GitHub release archives; Windows ships zip archives and
  * sign-in needs a POSIX pseudo-terminal, so it has no Windows pin. Grok's npm
- * platform packages ship the CLI Brotli-compressed.
+ * platform packages ship the CLI Brotli-compressed. Ollama is a local server the
+ * host never downloads or manages, so it has no pins at all.
  */
 export const PROVIDER_MANIFEST: RuntimeManifest<NativeProviderID> = {
   codex: {
@@ -222,4 +223,6 @@ export const PROVIDER_MANIFEST: RuntimeManifest<NativeProviderID> = {
       compression: "brotli",
     },
   },
+  // The host never installs Ollama; discovery probes the daemon on its origin.
+  ollama: {},
 };
