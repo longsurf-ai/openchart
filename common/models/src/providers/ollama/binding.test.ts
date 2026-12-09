@@ -147,6 +147,13 @@ test("invalid settings reject at SDK construction, never discovery time", () => 
   expect(() => binding.sdk).toThrow(/invalid/i);
 });
 
+test("the registry's decoded settings payload stays accepted", async () => {
+  stubTags({ models: [{ name: "llama3.1:8b", details: { parameter_size: "8B" } }] });
+  const binding = makeBinding({ enabled: true });
+  const provider = ready(await binding.discover());
+  expect(provider.models.map((model) => model.id)).toEqual(["llama3.1:8b"]);
+});
+
 test("request options stay empty: tools are the host's own loop", () => {
   expect(
     ollama.requestOptions({

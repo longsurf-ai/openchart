@@ -21,6 +21,8 @@ export const DEFAULT_BASE_URL = "http://127.0.0.1:11434";
 /** Creation settings accepted by this binding; unknown keys fail closed. */
 export const OllamaBindingSettings = z
   .object({
+    /** Host enablement is the registry's concern; the binding records it only. */
+    enabled: z.boolean().optional(),
     baseUrl: z
       .string()
       .url()
