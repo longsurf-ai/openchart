@@ -64,7 +64,11 @@ function AgentColumn({
             Connected <Check className="size-4" aria-hidden="true" />
           </p>
         ) : (
-          <ProviderSetupAction controls={controls} className="w-full" />
+          <ProviderSetupAction
+            providerID={providerID}
+            controls={controls}
+            className="w-full"
+          />
         )}
         <div className="text-left">
           <SetupProgress providerID={providerID} controls={controls} />

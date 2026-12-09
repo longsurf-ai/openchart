@@ -4,6 +4,7 @@ import {
   CLAUDE_CODE,
   CODEX,
   GROK,
+  OLLAMA,
 } from "@openchart/models/model-tiers";
 
 import { createServer, type AppRouter } from "@openchart/server";
@@ -45,6 +46,7 @@ const nativeDisabled = {
       [CLAUDE_CODE]: { enabled: false },
       [ANTIGRAVITY]: { enabled: false },
       [GROK]: { enabled: false },
+      [OLLAMA]: { enabled: false },
     },
   },
 };

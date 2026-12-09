@@ -64,4 +64,25 @@ function GeminiLogo(props: LogoProps) {
   );
 }
 
-export { ClaudeLogo, OpenAILogo, GeminiLogo };
+/** Renders a simplified Ollama llama-head mark in the surrounding text color. @example <OllamaLogo className="size-4" /> */
+function OllamaLogo(props: LogoProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      xmlns="http://www.w3.org/2000/svg"
+      fill="currentColor"
+      aria-hidden="true"
+      {...props}
+    >
+      {/* Ears */}
+      <path d="M6.2 6.7c.5-3 1.7-4.6 3-4.6 1.2 0 2 1.2 2 2.4 0 .8-.4 1.5-1.2 2a9.6 9.6 0 0 0-3.8.2Z" />
+      <path d="M17.8 6.7c-.5-3-1.7-4.6-3-4.6-1.2 0-2 1.2-2 2.4 0 .8.4 1.5 1.2 2 1.3-.3 2.6-.3 3.8.2Z" />
+      {/* Head */}
+      <path d="M12 6.4c3.4 0 6 2.6 6 6 0 2-.8 3.4-2 4.4l.6 2.4a.8.8 0 0 1-1.4.7l-1-1.2a7.6 7.6 0 0 1-4.4 0l-1 1.2a.8.8 0 0 1-1.4-.7l.6-2.4c-1.2-1-2-2.4-2-4.4 0-3.4 2.6-6 6-6Z" />
+      {/* Nostrils */}
+      <path d="M9.7 14.6a.8.8 0 1 1 1.6 0 .8.8 0 0 1-1.6 0Zm3 0a.8.8 0 1 1 1.6 0 .8.8 0 0 1-1.6 0Z" />
+    </svg>
+  );
+}
+
+export { ClaudeLogo, OpenAILogo, GeminiLogo, OllamaLogo };

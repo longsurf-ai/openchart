@@ -235,7 +235,10 @@ export function createInstallations<Id extends string = NativeProviderID>(
       await rm(temporary, { recursive: true, force: true });
     }
   }
-  return { executables, installed, install };
+  function installable(providerID: Id): boolean {
+    return manifest[providerID][platform] !== undefined;
+  }
+  return { executables, installed, install, installable };
 }
 
 /** Installation operations accepted by the onboarding lifecycle. */

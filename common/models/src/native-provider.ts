@@ -61,6 +61,7 @@ export interface NativeProvider {
   createModelProvider(
     catalog: ReturnType<typeof ModelsDev.create>,
     executable: string,
+    settings?: Readonly<Record<string, unknown>>,
   ): ModelProvider;
 
   /** Binds one call's cwd, tools, and approval policy; never cache the result. */

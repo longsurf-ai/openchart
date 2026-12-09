@@ -23,18 +23,22 @@ import {
   providerSetupQueryOptions,
 } from "@openchart/app/lib/agent/queries";
 import { NATIVE_PROVIDER_BRANDS } from "@openchart/app/lib/agent/native-provider-brands";
+import { configQueryOptions } from "@openchart/app/lib/config/config";
 import type { useConfig } from "@openchart/app/hooks/use-config";
 import type { ProviderDiscoveryResult } from "@openchart/models/model-provider";
-import type { NativeProviderID } from "@openchart/models/model-tiers";
+import { OLLAMA, type NativeProviderID } from "@openchart/models/model-tiers";
 import { ProviderQuotaMeters } from "./provider-quota";
 
 function discoveryDescription(
   state: ProviderDiscoveryResult,
   enabled: boolean,
+  providerID: NativeProviderID,
 ): ReactNode {
   switch (state.status) {
     case "not_installed":
-      return "Download this provider to use it in OpenChart.";
+      return providerID === OLLAMA
+        ? "Start the Ollama server, then check again."
+        : "Download this provider to use it in OpenChart.";
     case "authentication_required":
       return "Sign in with your provider account.";
     case "ready":
@@ -55,9 +59,11 @@ function discoveryDescription(
  * @example <ProviderSetupAction controls={useNativeProvider(CODEX, transport)} className="w-full" />
  */
 export function ProviderSetupAction({
+  providerID,
   controls,
   className,
 }: {
+  providerID: NativeProviderID;
   controls: ReturnType<typeof useNativeProvider>;
   className?: string;
 }) {
@@ -93,7 +99,21 @@ export function ProviderSetupAction({
         </Button>
       );
     case "not_installed":
-      return (
+      return providerID === OLLAMA ? (
+        <span className={className}>
+          <a
+            href="https://ollama.com"
+            target="_blank"
+            rel="noreferrer"
+            className="text-sm underline"
+          >
+            Get Ollama
+          </a>
+          <span className="ml-2 text-sm text-muted-foreground">
+            then start its server.
+          </span>
+        </span>
+      ) : (
         <Button
           size="sm"
           className={className}
@@ -153,7 +173,7 @@ export function NativeProvider({
           discovery.isError
             ? "Couldn’t check this provider."
             : discovery.data
-              ? discoveryDescription(discovery.data, enabled)
+              ? discoveryDescription(discovery.data, enabled, providerID)
               : "Checking installation and account…"
         }
         actions={
@@ -178,12 +198,58 @@ export function NativeProvider({
               />
             </div>
           ) : (
-            <ProviderSetupAction controls={controls} />
+            <ProviderSetupAction providerID={providerID} controls={controls} />
           )
         }
       />
+      {ready && providerID === OLLAMA ? (
+        <OllamaOriginField transport={transport} settings={settings} />
+      ) : null}
       <SetupProgress providerID={providerID} controls={controls} />
     </section>
+  );
+}
+
+/** Edits the Ollama server origin; the daemon itself lives wherever its owner runs it.
+ * @example <OllamaOriginField transport={transport} settings={settings} />
+ */
+function OllamaOriginField({
+  transport,
+  settings,
+}: {
+  transport: AppTransport;
+  settings: ReturnType<typeof useConfig>;
+}) {
+  const config = useQuery(configQueryOptions(transport));
+  const origin = config.data?.models?.providers?.ollama?.baseUrl;
+  const save = (next: string) => {
+    const value = URL.parse(next.trim(), undefined);
+    if (!value || !/^https?:$/.test(value.protocol)) {
+      // An invalid restore keeps the stored origin visible again.
+      void config.refetch();
+      return;
+    }
+    settings.update({
+      models: { providers: { [OLLAMA]: { baseUrl: next.trim() } } },
+    });
+  };
+  return (
+    <div className="mb-3 mt-2 flex items-center gap-2">
+      <label className="text-xs text-muted-foreground" htmlFor="ollama-origin">
+        Server
+      </label>
+      <Input
+        id="ollama-origin"
+        className="h-7 w-56 text-xs"
+        defaultValue={origin ?? ""}
+        key={origin ?? ""}
+        placeholder="http://127.0.0.1:11434"
+        disabled={settings.isSaving}
+        onBlur={(event) => {
+          if (event.target.value !== origin) save(event.target.value);
+        }}
+      />
+    </div>
   );
 }
 

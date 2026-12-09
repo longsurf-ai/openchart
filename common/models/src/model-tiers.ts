@@ -11,6 +11,8 @@ export const CLAUDE_CODE = "claude-code" as const;
 export const ANTIGRAVITY = "antigravity" as const;
 /** Grok CLI provider identity. */
 export const GROK = "grok" as const;
+/** Ollama local server provider identity. */
+export const OLLAMA = "ollama" as const;
 
 /** Providers accepted by product prompts and model selectors. */
 export const MODEL_PROVIDER_IDS = [
@@ -18,6 +20,7 @@ export const MODEL_PROVIDER_IDS = [
   CLAUDE_CODE,
   ANTIGRAVITY,
   GROK,
+  OLLAMA,
 ] as const;
 
 /** Supported native provider identity, independent of enablement and discovery. */
