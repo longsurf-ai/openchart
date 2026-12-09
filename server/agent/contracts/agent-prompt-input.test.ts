@@ -5,6 +5,7 @@ import {
   CODEX,
   MODEL_PROVIDER_IDS,
   MODEL_TIER_IDS,
+  OLLAMA,
 } from "@openchart/models/model-tiers";
 
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -57,9 +58,6 @@ describe("AgentPromptInput", () => {
     { providerID: "unknown", modelID: "tier1" },
     { providerID: "codxe", modelID: "tier1" },
     { providerID: "openai-compatible", modelID: "tier1" },
-    { providerID: CODEX, modelID: "tier0" },
-    { providerID: CODEX, modelID: "tier6" },
-    { providerID: CODEX, modelID: "gpt-6-astra" },
     { providerID: CODEX, modelID: "" },
   ])("rejects invalid model selection $providerID/$modelID", (model) => {
     expect(() =>
@@ -71,13 +69,34 @@ describe("AgentPromptInput", () => {
     ).toThrow();
   });
 
+  it.each([
+    { providerID: CODEX, modelID: "tier6" },
+    { providerID: OLLAMA, modelID: "glm-5.3-flash:cloud" },
+    { providerID: CODEX, modelID: "gpt-6-astra" },
+  ])(
+    "keeps tier aliases and explicit model IDs accepted $providerID/$modelID",
+    (model) => {
+      // Execution, not the prompt schema, resolves or rejects the ID against
+      // that provider's discovery; unknown IDs fail with ModelNotFound.
+      expect(
+        Schema.decodeUnknownSync(AgentPromptInput)({
+          agent: "analyst",
+          model,
+          parts: [{ type: "text", text: "Analyze" }],
+        }),
+      ).toEqual({
+        agent: "analyst",
+        model,
+        parts: [{ type: "text", text: "Analyze" }],
+      });
+    },
+  );
+
   it("derives closed provider and tier types from the prompt schema", () => {
     expectTypeOf<AgentPromptModel["providerID"]>().toEqualTypeOf<
       "codex" | "claude-code" | "antigravity" | "grok" | "ollama"
     >();
-    expectTypeOf<AgentPromptModel["modelID"]>().toEqualTypeOf<
-      "tier1" | "tier2" | "tier3" | "tier4" | "tier5"
-    >();
+    expectTypeOf<AgentPromptModel["modelID"]>().toEqualTypeOf<string>();
   });
 
   it("keeps caller-supplied Part IDs optional in the derived TypeScript type", () => {

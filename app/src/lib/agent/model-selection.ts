@@ -5,10 +5,19 @@ import type {
   ModelSelection,
 } from "@openchart/app/lib/agent/client";
 
-/** Offer tiers actually present while retaining fallback choices for saved selections. @example const options = models.filter(isModelMenuOption); */
-export function isModelMenuOption(model: { id: string; tier?: number }) {
+/**
+ * Offer tiers actually present and explicitly listed local models, while
+ * retaining fallback choices for saved selections.
+ * @example const options = models.filter(isModelMenuOption);
+ */
+export function isModelMenuOption(model: {
+  id: string;
+  tier?: number;
+  explicit?: boolean;
+}) {
   return (
-    model.tier !== undefined && MODEL_TIER_IDS[model.tier - 1] === model.id
+    model.explicit === true ||
+    (model.tier !== undefined && MODEL_TIER_IDS[model.tier - 1] === model.id)
   );
 }
 

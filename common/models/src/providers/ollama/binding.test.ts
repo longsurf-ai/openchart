@@ -7,6 +7,7 @@ import {
   type ModelProvider,
   type ProviderDiscoveryResult,
 } from "@openchart/models/model-provider";
+import type { NativeProvider } from "@openchart/models/native-provider";
 import { ollama } from "./binding";
 
 const bindings: ModelProvider[] = [];
@@ -155,14 +156,12 @@ test("the registry's decoded settings payload stays accepted", async () => {
 });
 
 test("request options stay empty: tools are the host's own loop", () => {
+  expect(ollama.requestOptions()).toEqual({});
+  // The interface passes a request context; the plain endpoint needs none of it.
   expect(
-    ollama.requestOptions({
-      cwd: "/tmp",
-      tools: {},
-      permissionMode: "ask",
-      askPermission: async () => {},
-    }),
-  ).toEqual({});
+    ollama satisfies NativeProvider,
+    "binding stays substitutable for any host context",
+  ).toBe(ollama);
 });
 
 test("sdk key and identity match the product tier constants", () => {
