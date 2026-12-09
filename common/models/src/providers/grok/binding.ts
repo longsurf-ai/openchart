@@ -293,4 +293,5 @@ export const grok = {
   sdkKey: GROK_PROVIDER,
   createModelProvider: createGrokModelProvider,
   requestOptions: grokRequestOptions,
+  executesHostTools: true,
 } satisfies NativeProvider;

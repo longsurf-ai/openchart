@@ -451,4 +451,5 @@ export const claudeCode = {
   createModelProvider: createClaudeCodeModelProvider,
   requestOptions: claudeCodeRequestOptions,
   normalizeMessages,
+  executesHostTools: true,
 } satisfies NativeProvider;

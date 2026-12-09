@@ -233,11 +233,23 @@ export class OllamaLanguageModel implements LanguageModelV4 {
           emittedToolCalls.add(parts.id);
         }
       }
-      controller.enqueue({
-        type: "finish",
-        usage: usage(chunkUsage),
-        finishReason: finishReason(finish?.raw),
-      });
+      // Some Ollama models report finish_reason "stop" on the very chunk that
+      // carries tool calls (or send no finish chunk at all). A step that called
+      // tools always ends as tool-calls, so the host's agent loop feeds the
+      // results back instead of treating the turn as answered.
+      if (toolInput.size > 0) {
+        controller.enqueue({
+          type: "finish",
+          usage: usage(chunkUsage),
+          finishReason: { unified: "tool-calls", raw: finish?.raw },
+        });
+      } else {
+        controller.enqueue({
+          type: "finish",
+          usage: usage(chunkUsage),
+          finishReason: finishReason(finish?.raw),
+        });
+      }
       controller.close();
     };
 

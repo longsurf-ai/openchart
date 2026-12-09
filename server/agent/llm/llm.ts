@@ -315,7 +315,7 @@ const run = Effect.fn("LLM.prepare")(function* <E, R>(
       provider,
     ),
   };
-  if (provider) {
+  if (provider?.executesHostTools) {
     const { permissionMode } = yield* modelConfig.pipe(
       Effect.mapError((cause) => new ConfigurationUnavailable({ cause })),
     );

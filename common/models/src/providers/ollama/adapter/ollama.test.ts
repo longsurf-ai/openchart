@@ -244,6 +244,43 @@ test("error chunks surface as stream errors and end the stream", async () => {
   }).rejects.toThrow(/model is loading/);
 });
 
+test("a tool-bearing step finishes as tool-calls even when the endpoint says stop", async () => {
+  stubFetch([
+    {
+      choices: [
+        {
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "call_9",
+                function: { name: "open_chart", arguments: '{"symbol"' },
+              },
+            ],
+          },
+          finish_reason: "stop",
+        },
+      ],
+      usage: { prompt_tokens: 7, completion_tokens: 3 },
+    },
+  ]);
+  const result = await model.doStream({
+    ...BASE_CALL,
+    tools: [
+      {
+        type: "function",
+        name: "open_chart",
+        inputSchema: { type: "object" },
+      },
+    ],
+  });
+  const parts = await collect(result.stream);
+  const finish = parts.at(-1)!;
+  if (finish.type !== "finish") throw new Error("expected a finish part");
+  console.error("DEBUG_FINISH", JSON.stringify(finish.finishReason ?? null), JSON.stringify(parts.map((p) => p.type)));
+  expect(finish.finishReason).toEqual({ unified: "tool-calls", raw: "stop" });
+});
+
 test("generate replays the stream into buffered content and finish", async () => {
   stubFetch([
     { choices: [{ delta: { content: "Sellers " } }] },

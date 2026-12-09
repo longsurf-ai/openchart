@@ -64,6 +64,14 @@ export interface NativeProvider {
     settings?: Readonly<Record<string, unknown>>,
   ): ModelProvider;
 
+  /**
+   * Whether the native Agent executes host tools itself. CLI providers take
+   * tools through {@link NativeProvider.requestOptions} and drive them
+   * in-process. Plain HTTP providers (e.g. local model servers) do not; the host
+   * hands their tools to the SDK's own request loop instead. Omitted means false.
+   */
+  readonly executesHostTools?: boolean;
+
   /** Binds one call's cwd, tools, and approval policy; never cache the result. */
   requestOptions(context: ProviderRequestContext): Record<string, unknown>;
 
