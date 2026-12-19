@@ -2769,6 +2769,9 @@ export function setupEvents(config: EventsConfig): EventsController {
     const prev = state.crosshair;
     const sameTime =
       prev.time === time || (prev.time === undefined && time === undefined);
+    const seriesChanged =
+      state.hoveredSeriesId !== hoveredSeriesId ||
+      state.focusedSeriesId !== focusedSeriesId;
     const unchanged =
       prev.visible &&
       prev.x === clampedX &&
@@ -2776,8 +2779,7 @@ export function setupEvents(config: EventsConfig): EventsController {
       prev.logicalIndex === index &&
       sameTime &&
       prev.paneId === paneId &&
-      state.hoveredSeriesId === hoveredSeriesId &&
-      state.focusedSeriesId === focusedSeriesId;
+      !seriesChanged;
 
     if (unchanged) return;
 
@@ -2803,9 +2805,7 @@ export function setupEvents(config: EventsConfig): EventsController {
       values: {},
     });
 
-    // Use "light" instead of "cursor" to prevent xRuntimeCache from
-    // compositing stale series geometry when data was cleared.
-    scheduleRender("light");
+    scheduleRender(seriesChanged ? "light" : "cursor");
   };
 
   const onMouseLeave = (event: MouseEvent) => {
