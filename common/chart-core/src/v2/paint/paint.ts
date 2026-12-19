@@ -1,4 +1,4 @@
-// Purpose: Stateless repaint pipeline — reads Chart.State, computes layout/extents/coords, and renders all series, axes, crosshairs, and overlays onto a single canvas.
+// Purpose: Stateless repaint pipeline — reads Chart.State, computes layout/extents/coords, and renders all series, axes, crosshairs, and overlays with an optional cursor layer.
 // Module:  @openchart/chart-core / v2 / paint
 
 import { Invalidate } from "@openchart/chart-core/invalidate";
@@ -145,6 +145,13 @@ const SERIES_FOCUS_GLOW_COLOR = "var(--glow-active, 35 80% 52%)";
 
 export interface RuntimeState {
   canvas: { width: number; height: number };
+  overlayCtx?: CanvasRenderingContext2D;
+  /** Layout captured by the last completed base paint, keyed by series data. */
+  crosshairPaint?: {
+    data: { id: string; rows: unknown[]; length: number }[];
+    range: { from: number; to: number };
+    draw: (state: Chart.State, ctx: CanvasRenderingContext2D) => void;
+  };
   ctx: CanvasRenderingContext2D;
   ratio: number;
   textCache: ReturnType<typeof TextCache.create>;
@@ -2258,6 +2265,29 @@ export function repaint(
 ): { from: number; to: number } | undefined {
   if (!Invalidate.dirty(mask)) return undefined;
   ChartStateModel.assertModelReady(state);
+  const { overlayCtx, crosshairPaint } = runtime;
+  const { width, height } = state.config.chart.dimensions;
+  overlayCtx?.clearRect(0, 0, width, height);
+  if (
+    mask.chart === "cursor" &&
+    Object.keys(mask.panes).length === 0 &&
+    overlayCtx &&
+    crosshairPaint &&
+    !state.measurement &&
+    crosshairPaint.data.length === ChartStateModel.seriesIds(state).length &&
+    crosshairPaint.data.every(
+      ({ id, rows, length }) =>
+        rows.length === length &&
+        ChartStateModel.resolveSeriesData(state, id) === rows,
+    )
+  ) {
+    crosshairPaint.draw(state, overlayCtx);
+    return crosshairPaint.range;
+  }
+
+  // A cursor cache miss must also revalidate series geometry after data clears.
+  runtime.crosshairPaint = undefined;
+  const level = mask.chart === "cursor" ? "light" : mask.chart;
   const drawingState = {
     ...state.drawings,
     items: ChartStateModel.drawingItems(state),
@@ -2279,7 +2309,6 @@ export function repaint(
 
   const ctx = runtime.ctx;
   const config = state.config;
-  const { width, height } = config.chart.dimensions;
   const { layout, grid, sessionBands } = config.chart;
   const layoutBackground = Color.resolve(layout.background);
   const layoutTextColor = Color.resolve(layout.textColor);
@@ -2294,7 +2323,6 @@ export function repaint(
     );
   const resolveTextColor = (color?: string) =>
     color ? Color.resolve(color) : layoutTextColor;
-  const { crosshair } = config.interaction;
   const axes = config.yAxis.axes as Axis[];
   const axisWidth = config.yAxis.width;
   const axisById = new Map<string, Axis>();
@@ -2370,16 +2398,14 @@ export function repaint(
     draw();
     ctx.restore();
   };
-  const level = mask.chart;
-
   const xRuntimeSignature = computeXRuntimeSignature(
     state,
     all,
     areaX,
     areaWidth,
   );
-  // xRuntimeCache can be reused at both cursor and light levels when the
-  // signature matches.  The signature encodes areaX, areaWidth, axis config,
+  // Light paints can reuse xRuntimeCache when its signature matches.
+  // The signature encodes areaX, areaWidth, axis config,
   // bar spacing, and every series' data.length — so an appended bar, a zoom,
   // or a resize all invalidate it.  For live ticks that update the last bar
   // without appending, data.length is unchanged and x-positions are identical,
@@ -2785,23 +2811,16 @@ export function repaint(
 
   const primitiveLabels: CoordSys.Bounds[] = [];
   const primitiveStates = [...runtime.seriesPrimitives.values()];
-  const seriesInk =
-    primitiveStates.some((state) => state.primitives.size > 0) &&
-    (level !== "cursor" ||
-      primitiveStates.some(
-        (state) =>
-          state.primitives.size > 0 && !state.context?.labelIntersectsSeries,
-      ))
-      ? createSeriesOccupancy({
-          x: areaX,
-          y: 0,
-          width: areaWidth,
-          height: areaHeight,
-        })
-      : undefined;
+  const seriesInk = primitiveStates.some((state) => state.primitives.size > 0)
+    ? createSeriesOccupancy({
+        x: areaX,
+        y: 0,
+        width: areaWidth,
+        height: areaHeight,
+      })
+    : undefined;
   for (const primitives of runtime.seriesPrimitives.values()) {
-    // Cursor repaints reuse primitive geometry, but text occupancy belongs only
-    // to this paint, not the previous frame's accepted labels.
+    // Text occupancy belongs only to this paint.
     if (primitives.context?.labelPlacements)
       primitives.context.labelPlacements.length = 0;
     if (seriesInk && primitives.context)
@@ -2815,34 +2834,32 @@ export function repaint(
     if (!xRuntime) continue;
     // Every layer consumes this paint's geometry. Previously background primitives
     // ran before updateAllViews, leaving new clouds blank or one frame behind.
-    if (level !== "cursor" || !primState.context) {
-      const axisId = Series.getYAxisId(s);
-      const rawCoord = coordForRawSeriesValues(
-        coordForAxis(axisId),
-        axisById.get(axisId),
-        modeTransforms.get(s.id),
-      );
-      PrimitiveWrapper.update(
-        primState,
-        {
-          chartId: state.id,
-          seriesId: s.id,
-          paneIndex: ChartStateModel.paneIndexForSeriesId(state, s.id),
-          coord: { ...rawCoord, bounds: paneRectForSeries(s.id) },
-          width,
-          height,
-          barWidth: xRuntime.barWidth,
-          xPositions: xRuntime.xPositions,
-          xPositionAt: (index) =>
-            xRuntime.xFn(index - Number(s.options.xOffset ?? 0)),
-          labelPlacements: primitiveLabels,
-          labelIntersectsSeries: seriesInk
-            ? (rect) => seriesInk.intersects(rect, paneRectForSeries(s.id))
-            : undefined,
-        },
-        { data: s.data, visibleRange: xRuntime.range },
-      );
-    }
+    const axisId = Series.getYAxisId(s);
+    const rawCoord = coordForRawSeriesValues(
+      coordForAxis(axisId),
+      axisById.get(axisId),
+      modeTransforms.get(s.id),
+    );
+    PrimitiveWrapper.update(
+      primState,
+      {
+        chartId: state.id,
+        seriesId: s.id,
+        paneIndex: ChartStateModel.paneIndexForSeriesId(state, s.id),
+        coord: { ...rawCoord, bounds: paneRectForSeries(s.id) },
+        width,
+        height,
+        barWidth: xRuntime.barWidth,
+        xPositions: xRuntime.xPositions,
+        xPositionAt: (index) =>
+          xRuntime.xFn(index - Number(s.options.xOffset ?? 0)),
+        labelPlacements: primitiveLabels,
+        labelIntersectsSeries: seriesInk
+          ? (rect) => seriesInk.intersects(rect, paneRectForSeries(s.id))
+          : undefined,
+      },
+      { data: s.data, visibleRange: xRuntime.range },
+    );
     clipToRect(paneRectForSeries(s.id), () => {
       PrimitiveWrapper.render(primState, ctx, "background");
     });
@@ -2940,7 +2957,6 @@ export function repaint(
     }),
   );
 
-  const skipTransform = level === "cursor";
   // At light level, track which series' data actually changed by comparing
   // the data array reference to the previous frame.  SolidJS creates a new
   // array reference when store data changes, so reference equality is a safe
@@ -2979,7 +2995,6 @@ export function repaint(
     );
     nextRenderSignatures.set(s.id, renderSignature);
 
-    // cursor: always use cache (geometry reuse)
     // light:  use cache if this specific series' data ref is unchanged AND
     //         the data is non-empty (empty arrays during ticker switches must
     //         not match — stale geometry from the old ticker would paint)
@@ -2990,8 +3005,7 @@ export function repaint(
       s.data.length > 0 &&
       prevDataRefs?.get(s.id) === s.data &&
       prevRenderSignatures?.get(s.id) === renderSignature;
-    const canUseCache = skipTransform || dataUnchanged;
-    const cached = canUseCache
+    const cached = dataUnchanged
       ? RenderCache.get(runtime.renderCache, s.id, runtime.renderCache.version)
       : null;
     const hasCachedItems = !!cached;
@@ -3102,14 +3116,6 @@ export function repaint(
 
     const primState = runtime.seriesPrimitives.get(s.id);
     if (primState) {
-      if (skipTransform && hasCachedItems) {
-        withSeriesContextAlpha(s, () => {
-          clipToRect(paneRect, () => {
-            PrimitiveWrapper.render(primState, ctx, "normal");
-          });
-        });
-        continue;
-      }
       withSeriesContextAlpha(s, () => {
         clipToRect(paneRect, () => {
           PrimitiveWrapper.render(primState, ctx, "normal");
@@ -3853,6 +3859,7 @@ export function repaint(
     }
   }
 
+  let crosshairUnit: ReturnType<typeof TimeAxis.barIntervalToUnit> = "day";
   if (config.xAxis.visible && activeSeries && activeSeriesRuntime) {
     time(
       "axis.time",
@@ -3871,6 +3878,12 @@ export function repaint(
         ) {
           times[i] = (data[i] as Record<string, unknown> | undefined)?.[xField];
         }
+        const interval = TimeAxis.inferBarInterval(
+          times,
+          activeSeriesRuntime.range,
+        );
+        if (interval !== null)
+          crosshairUnit = TimeAxis.barIntervalToUnit(interval);
         const timeMarks = TimeAxis.generateMarks(
           times,
           activeSeriesRuntime.xPositions,
@@ -4516,7 +4529,9 @@ export function repaint(
   paintDeferredChartAnnotations?.();
 
   const plot = { x: areaX, y: 0, width: areaWidth, height: areaHeight };
-  if (state.crosshair.visible && state.crosshair.x !== undefined) {
+  const drawCrosshair = (state: Chart.State, ctx: CanvasRenderingContext2D) => {
+    if (!state.crosshair.visible || state.crosshair.x === undefined) return;
+    const { crosshair } = state.config.interaction;
     const crosshairPaneId = state.crosshair.paneId;
     // Scope focus and the primary series to the pointer's pane before choosing an axis.
     const crosshairSeriesId =
@@ -4721,27 +4736,9 @@ export function repaint(
       const xField = activeAxis.field ?? "time";
       let timeLabel: string;
       if (xField === "time" && activeSeries && activeSeriesRuntime) {
-        const xf = resolveField(activeSeries, "x", xField);
-        const tData = activeSeries.data;
-        const tTimes: unknown[] = new Array(tData.length);
-        for (
-          let i = activeSeriesRuntime.range.from;
-          i < activeSeriesRuntime.range.to && i < tData.length;
-          i++
-        ) {
-          tTimes[i] = (tData[i] as Record<string, unknown> | undefined)?.[xf];
-        }
-        const barInterval = TimeAxis.inferBarInterval(
-          tTimes,
-          activeSeriesRuntime.range,
-        );
-        const unit =
-          barInterval !== null
-            ? TimeAxis.barIntervalToUnit(barInterval)
-            : ("day" as const);
         timeLabel = TimeAxis.formatCrosshair(
           state.crosshair.time,
-          unit,
+          crosshairUnit,
           activeTimeDisplayTimezone,
         );
       } else {
@@ -4762,6 +4759,24 @@ export function repaint(
         crosshairText,
         font,
       );
+    }
+  };
+
+  const range = { from: activeRange.from, to: activeRange.to };
+  if (!overlayCtx || state.measurement) {
+    drawCrosshair(state, ctx);
+  } else {
+    drawCrosshair(state, overlayCtx);
+    if (all.some((series) => series.data.length > 0)) {
+      runtime.crosshairPaint = {
+        data: all.map(({ id, data }) => ({
+          id,
+          rows: data,
+          length: data.length,
+        })),
+        range,
+        draw: drawCrosshair,
+      };
     }
   }
 
@@ -4815,7 +4830,7 @@ export function repaint(
   runtime.seriesDataRefs = nextDataRefs;
   runtime.seriesRenderSignatures = nextRenderSignatures;
 
-  return { from: activeRange.from, to: activeRange.to };
+  return range;
 }
 
 export const __testing = {

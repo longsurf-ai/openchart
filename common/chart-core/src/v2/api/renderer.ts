@@ -200,20 +200,31 @@ export function createRenderer(config: RendererConfig): ChartRenderer {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Failed to get 2D context");
 
-  const ratio = window.devicePixelRatio || 1;
-  canvas.width = width * ratio;
-  canvas.height = height * ratio;
-  canvas.style.width = width + "px";
-  canvas.style.height = height + "px";
-  canvas.style.display = "block";
-  ctx.scale(ratio, ratio);
-
-  container.appendChild(canvas);
+  const overlay = document.createElement("canvas");
+  const overlayCtx = overlay.getContext("2d") ?? undefined;
+  const layers = [{ canvas, ctx }];
+  const originalPosition = container.style.position;
+  const position = window.getComputedStyle(container).position;
+  const positionContainer = overlayCtx && (!position || position === "static");
+  if (positionContainer) container.style.position = "relative";
+  if (overlayCtx) {
+    overlay.style.position = "absolute";
+    overlay.style.left = "0";
+    overlay.style.top = "0";
+    overlay.style.pointerEvents = "none";
+    overlay.setAttribute("aria-hidden", "true");
+    layers.push({ canvas: overlay, ctx: overlayCtx });
+  }
+  for (const layer of layers) {
+    layer.canvas.style.display = "block";
+    container.appendChild(layer.canvas);
+  }
 
   const runtime: RuntimeState = {
     canvas,
     ctx,
-    ratio,
+    overlayCtx,
+    ratio: 1,
     textCache: TextCache.create(),
     labelCache: LabelCache.create(),
     renderCache: RenderCache.create(),
@@ -222,6 +233,8 @@ export function createRenderer(config: RendererConfig): ChartRenderer {
     seriesPrimitives: new Map(),
     disposed: false,
   };
+  applyCanvasStyleSize(width, height);
+  applyCanvasBackingSize(width, height);
   let suspended = false;
   let deferredCanvasSize: { width: number; height: number } | null = null;
   let pendingCanvasSize: { width: number; height: number } | null = null;
@@ -241,33 +254,29 @@ export function createRenderer(config: RendererConfig): ChartRenderer {
   }
 
   function applyCanvasStyleSize(width: number, height: number): void {
-    if (
-      canvas.style.width === width + "px" &&
-      canvas.style.height === height + "px"
-    ) {
-      return;
+    for (const layer of layers) {
+      layer.canvas.style.width = width + "px";
+      layer.canvas.style.height = height + "px";
     }
-    canvas.style.width = width + "px";
-    canvas.style.height = height + "px";
   }
 
   function applyCanvasBackingSize(width: number, height: number): void {
-    const nextPixelWidth = width * runtime.ratio;
-    const nextPixelHeight = height * runtime.ratio;
-    if (
-      canvas.width === nextPixelWidth &&
-      canvas.height === nextPixelHeight &&
-      canvas.style.width === width + "px" &&
-      canvas.style.height === height + "px"
-    ) {
-      return;
+    const ratio = window.devicePixelRatio || 1;
+    const pixelWidth = Math.floor(width * ratio);
+    const pixelHeight = Math.floor(height * ratio);
+    for (const layer of layers) {
+      if (
+        runtime.ratio === ratio &&
+        layer.canvas.width === pixelWidth &&
+        layer.canvas.height === pixelHeight
+      ) {
+        continue;
+      }
+      layer.canvas.width = pixelWidth;
+      layer.canvas.height = pixelHeight;
+      layer.ctx.scale(ratio, ratio);
     }
-
-    canvas.width = nextPixelWidth;
-    canvas.height = nextPixelHeight;
-    canvas.style.width = width + "px";
-    canvas.style.height = height + "px";
-    runtime.ctx.scale(runtime.ratio, runtime.ratio);
+    runtime.ratio = ratio;
   }
 
   function assertPendingResizeMatchesState(
@@ -558,7 +567,11 @@ export function createRenderer(config: RendererConfig): ChartRenderer {
       }
 
       eventsController();
-      canvas.remove();
+      runtime.crosshairPaint = undefined;
+      for (const layer of layers) layer.canvas.remove();
+      if (positionContainer && container.style.position === "relative") {
+        container.style.position = originalPosition;
+      }
 
       runtime.textCache = TextCache.create();
       runtime.labelCache = LabelCache.create();

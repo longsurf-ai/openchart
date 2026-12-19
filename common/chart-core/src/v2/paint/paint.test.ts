@@ -1,6 +1,11 @@
 // Purpose: Tests for chart repaint mode-transform invariants
 // Module:  @openchart/chart-core / v2 / paint
 
+import { createCanvas } from "@napi-rs/canvas";
+import { TextCache, LabelCache } from "@openchart/chart-core/cache";
+import { PrimitiveWrapper } from "@openchart/chart-core/primitive";
+import { RenderCache } from "@openchart/chart-core/render";
+import { createRenderProfileFrame } from "./profile";
 import { Schema } from "effect";
 import { ProviderListing } from "@openchart/chart-core/market/provider-listing";
 import { describe, expect, it, vi } from "vitest";
@@ -21,6 +26,158 @@ it("clears painted drawing labels before an empty-series frame", () => {
   } as unknown as RuntimeState;
   repaint(state, runtime, Invalidate.chart(Invalidate.create(), "full"));
   expect(runtime.drawingLabelPlacements?.size).toBe(0);
+});
+
+function cursorChart() {
+  const data = Array.from({ length: 30 }, (_, i) => ({
+    time: 1700000000 + i * 86400,
+    value: 100 + i,
+  }));
+  const state = createState({
+    series: { main: { type: "Line", data } },
+  });
+  ChartStateModel.getSeriesObject(state, "main")!.role = "main";
+  ChartStateUtils.setVisibleRange(state, 0, data.length);
+  state.crosshair = {
+    visible: true,
+    x: 200,
+    y: 100,
+    logicalIndex: 10,
+    time: data[10]!.time,
+    paneId: state.panes[0]!.id,
+  };
+  const { width, height } = state.config.chart.dimensions;
+  const canvas = createCanvas(width, height);
+  const overlay = createCanvas(width, height).getContext("2d");
+  const overlayCtx = overlay as unknown as CanvasRenderingContext2D;
+  const runtime: RuntimeState = {
+    canvas,
+    ctx: canvas.getContext("2d") as unknown as CanvasRenderingContext2D,
+    overlayCtx,
+    ratio: 1,
+    textCache: TextCache.create(),
+    labelCache: LabelCache.create(),
+    renderCache: RenderCache.create(),
+    xCache: { positions: [], version: 0, offset: 0 },
+    panePrimitives: PrimitiveWrapper.createPane(),
+    seriesPrimitives: new Map(),
+    disposed: false,
+  };
+  const paint = (level: Invalidate.Level) => {
+    const profile = createRenderProfileFrame(() => performance.now());
+    const mask = Invalidate.chart(Invalidate.create(), level);
+    const range = repaint(state, runtime, mask, profile);
+    return { range, stages: profile.stages.map((stage) => stage.name) };
+  };
+  return { state, runtime, overlayCtx, paint, data };
+}
+
+it("moves and hides crosshair tags without repainting base geometry", () => {
+  const { state, runtime, overlayCtx, paint, data } = cursorChart();
+  for (let i = 0; i < 5; i++) {
+    ChartStateUtils.addSeries(state, { type: "Line", data });
+  }
+  const fills = vi.spyOn(runtime.ctx, "fillRect");
+  const lines = vi.spyOn(overlayCtx, "moveTo");
+  const labels = vi.spyOn(overlayCtx, "fillText");
+  const first = paint("full");
+  expect(first.stages.filter((name) => name === "series.draw")).toHaveLength(6);
+  expect(first.stages).toContain("axis.price");
+  expect(first.stages).toContain("series.transform");
+  const placements = runtime.drawingLabelPlacements;
+  fills.mockClear();
+  for (const x of [220, 240]) {
+    lines.mockClear();
+    labels.mockClear();
+    state.crosshair = { ...state.crosshair, x, y: x / 2 };
+    expect(paint("cursor")).toEqual({ range: first.range, stages: [] });
+    expect(lines).toHaveBeenCalledWith(x + 0.5, 0);
+    expect(labels).toHaveBeenCalledWith(
+      expect.any(String),
+      x,
+      expect.any(Number),
+    );
+    expect(labels).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Number),
+      x / 2,
+    );
+    expect(runtime.drawingLabelPlacements).toBe(placements);
+  }
+  state.crosshair.visible = false;
+  paint("cursor");
+  const { width, height } = state.config.chart.dimensions;
+  const pixels = overlayCtx.getImageData(0, 0, width, height).data;
+  expect(pixels.some(Boolean)).toBe(false);
+  expect(fills).not.toHaveBeenCalled();
+
+  ChartStateUtils.setVisibleRange(state, 5, 20);
+  expect(paint("full").stages).toContain("series.transform");
+  expect(paint("cursor").stages).toEqual([]);
+});
+
+it("draws both crosshair lines on the overlay without caching empty series", () => {
+  const { state, runtime, overlayCtx, paint } = cursorChart();
+  paint("full");
+  ChartStateUtils.setSeriesData(state, "main", []);
+  const lines = vi.spyOn(overlayCtx, "moveTo");
+  paint("cursor");
+  expect(lines).toHaveBeenCalledWith(200.5, 0);
+  expect(lines).toHaveBeenCalledWith(expect.any(Number), 100.5);
+  expect(runtime.crosshairPaint).toBeUndefined();
+});
+
+it("drops stale geometry and badges when data clears or changes", () => {
+  const { state, runtime, overlayCtx, paint, data } = cursorChart();
+  Object.assign(state.config.interaction.crosshair, { crosshairBadges: true });
+  const badges = vi.spyOn(overlayCtx, "arc");
+  paint("full");
+  state.crosshair.x = runtime.xRuntimeCache!.seriesMap.get("main")!.xFn(10);
+  paint("cursor");
+  expect(badges).toHaveBeenCalled();
+  badges.mockClear();
+  ChartStateUtils.setSeriesData(state, "main", []);
+  expect(paint("cursor").stages).toContain("canvas.clear");
+  expect(runtime.crosshairPaint).toBeUndefined();
+  paint("cursor");
+  expect(badges).not.toHaveBeenCalled();
+  ChartStateUtils.setSeriesData(state, "main", data);
+  expect(paint("light").stages).toContain("series.transform");
+  expect(paint("cursor").stages).toEqual([]);
+  expect(badges).toHaveBeenCalled();
+  ChartStateUtils.setSeriesData(state, "main", data.slice());
+  expect(paint("cursor").stages).toContain("series.transform");
+  ChartStateUtils.removeSeries(state, "main");
+  paint("full");
+  expect(runtime.crosshairPaint).toBeUndefined();
+  expect(paint("cursor").stages).toEqual(["canvas.clear"]);
+});
+
+it("paints below measurements and supports a single canvas", () => {
+  const { state, runtime, overlayCtx, paint, data } = cursorChart();
+  const labels = vi.spyOn(runtime.ctx, "fillText");
+  const overlayLabels = vi.spyOn(overlayCtx, "fillText");
+  paint("full");
+  const timeLabel = overlayLabels.mock.calls.at(-1)![0];
+  overlayLabels.mockClear();
+  labels.mockClear();
+  state.measurement = {
+    seriesId: "main",
+    phase: "complete",
+    start: { time: data[5]!.time, price: 105 },
+    end: { time: data[20]!.time, price: 120 },
+  };
+  paint("cursor");
+  expect(overlayLabels).not.toHaveBeenCalled();
+  const texts = labels.mock.calls.map(([text]) => text);
+  const tag = texts.lastIndexOf(timeLabel);
+  expect(tag).toBeGreaterThanOrEqual(0);
+  expect(texts.indexOf("15 bars, 15d")).toBeGreaterThan(tag);
+  state.measurement = undefined;
+  runtime.overlayCtx = undefined;
+  labels.mockClear();
+  expect(paint("cursor").stages).toContain("canvas.clear");
+  expect(labels.mock.calls.at(-1)![0]).toBe(timeLabel);
 });
 
 function linearCoord(extent: [number, number]): CoordSys.State {
