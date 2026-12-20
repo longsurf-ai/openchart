@@ -1,4 +1,5 @@
 // Purpose: Own how each metric column is labelled, sized, formatted, and coloured.
+import type { FormulaFormat, FormulaValue } from "../components/context";
 import type { Quote } from "../hooks/use-quote";
 import type { Column, Metric } from "./tree";
 
@@ -63,11 +64,98 @@ export function columnLabel(column: Column): string {
   );
 }
 
-/** Format a finite formula result without treating missing data as zero. @example formatFormula(1.25) */
-export function formatFormula(value: number | undefined): string {
-  return value === undefined || !Number.isFinite(value)
-    ? "—"
-    : smallPrice.format(value);
+/** Optional display format and fixed decimal precision carried from a Tea plot output. */
+export type FormulaDisplayOptions = {
+  readonly format?: FormulaFormat;
+  readonly precision?: number;
+};
+
+const formulaFormatters = new Map<string, Intl.NumberFormat>();
+
+function normalizePrecision(precision: number | undefined): number | undefined {
+  if (precision === undefined || !Number.isInteger(precision)) return undefined;
+  return Math.min(20, Math.max(0, precision));
+}
+
+function cachedFormatter(
+  key: string,
+  options: Intl.NumberFormatOptions,
+): Intl.NumberFormat {
+  let formatter = formulaFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(undefined, options);
+    formulaFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+/**
+ * Format a finite formula result without treating missing data as zero.
+ * Honors optional Tea plot `format` (`"percent"`, `"volume"`, `"price"`) and
+ * `precision` metadata using the application's locale. Percent values are
+ * already expressed in percentage points (e.g. `2.8` formats as `+2.80%`).
+ * Pure formatting with no I/O, cleanup, or failures.
+ * @example formatFormula(2.797711, { format: "percent", precision: 2 }) // "+2.80%"
+ */
+export function formatFormula(
+  value: number | undefined,
+  options?: FormulaDisplayOptions,
+): string {
+  if (value === undefined || !Number.isFinite(value)) return "—";
+  const digits = normalizePrecision(options?.precision);
+  if (options?.format === "percent") {
+    const decimals = digits ?? 2;
+    const threshold = 0.5 * 10 ** -decimals;
+    const normalized = Math.abs(value) < threshold ? 0 : value;
+    return cachedFormatter(`percent:${decimals}`, {
+      style: "percent",
+      signDisplay: "exceptZero",
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }).format(normalized / 100);
+  }
+  if (options?.format === "volume") {
+    return digits === undefined
+      ? compact.format(value)
+      : cachedFormatter(`volume:${digits}`, {
+          notation: "compact",
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits,
+        }).format(value);
+  }
+  if (digits !== undefined) {
+    const threshold = 0.5 * 10 ** -digits;
+    const normalized = Math.abs(value) < threshold ? 0 : value;
+    return cachedFormatter(`decimal:${digits}`, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(normalized);
+  }
+  return smallPrice.format(value);
+}
+
+/**
+ * Persistent sign-based colour for percentage-formatted formula cells,
+ * matching built-in Change % (`text-up` positive, `text-down` negative,
+ * `text-muted-foreground` when zero or rounded to zero). Other formula formats
+ * remain neutral. Pure projection with no I/O or cleanup.
+ * @example formulaTone({ status: "ready", value: -12.75, format: "percent", precision: 2 })
+ */
+export function formulaTone(
+  cell:
+    Pick<FormulaValue, "status" | "value" | "format" | "precision"> | undefined,
+): string {
+  if (cell?.status !== "ready" || cell.format !== "percent") return "";
+  const value = cell.value;
+  const decimals = normalizePrecision(cell.precision) ?? 2;
+  const threshold = 0.5 * 10 ** -decimals;
+  if (
+    value === undefined ||
+    !Number.isFinite(value) ||
+    Math.abs(value) < threshold
+  )
+    return "text-muted-foreground";
+  return value > 0 ? "text-up" : "text-down";
 }
 
 const compact = new Intl.NumberFormat(undefined, {

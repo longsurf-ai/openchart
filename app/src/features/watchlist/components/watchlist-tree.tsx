@@ -52,6 +52,7 @@ import {
   columnTitle,
   formatFormula,
   formatMetric,
+  formulaTone,
   metricTone,
 } from "../utils/columns";
 import {
@@ -597,7 +598,7 @@ function MetricCells({
           : cell?.status === "empty"
             ? "—"
             : cell?.status === "ready"
-              ? formatFormula(cell.value)
+              ? formatFormula(cell.value, cell)
               : "…";
       const time =
         cell?.time !== undefined && Number.isFinite(cell.time)
@@ -616,7 +617,7 @@ function MetricCells({
           key={column.id}
           className={cn(
             "truncate pr-3 text-right tabular-nums",
-            cell?.status === "error" && "text-destructive",
+            cell?.status === "error" ? "text-destructive" : formulaTone(cell),
           )}
           title={title}
         >
@@ -632,7 +633,9 @@ function MetricCells({
             >
               {text}
             </Button>
-          ) : cell?.status === "ready" && cell.value !== undefined ? (
+          ) : cell?.status === "ready" &&
+            cell.value !== undefined &&
+            cell.format !== "percent" ? (
             <LiveNumber
               key={`${providerListingKey(item)}:${column.metric.output}:${cell.identity}`}
               value={cell.value}
