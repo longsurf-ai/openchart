@@ -13,7 +13,11 @@ import {
   type TeaLatestState,
 } from "@openchart/app/hooks/use-tea";
 import type { Watchlist } from "../api/queries";
-import type { FormulaValue, FormulaValues } from "../components/context";
+import type {
+  FormulaFormat,
+  FormulaValue,
+  FormulaValues,
+} from "../components/context";
 
 function allItems(
   sections: Watchlist["sections"],
@@ -22,6 +26,33 @@ function allItems(
     ...section.items,
     ...allItems(section.sections),
   ]);
+}
+
+function parsePlotDisplay(plot: unknown): {
+  format?: FormulaFormat;
+  precision?: number;
+} {
+  if (plot === null || typeof plot !== "object") return {};
+  const record = plot as Readonly<Record<string, unknown>>;
+  const format =
+    record.format === "percent" ||
+    record.format === "volume" ||
+    record.format === "price"
+      ? record.format
+      : undefined;
+  // Tea's `plot()` defaults `precision` to 0 when omitted to mean "leave decimal
+  // precision to the host", so only positive integers override the host default.
+  const precision =
+    typeof record.precision === "number" &&
+    Number.isInteger(record.precision) &&
+    record.precision > 0 &&
+    record.precision <= 20
+      ? record.precision
+      : undefined;
+  return {
+    ...(format === undefined ? {} : { format }),
+    ...(precision === undefined ? {} : { precision }),
+  };
 }
 
 function project(
@@ -55,10 +86,17 @@ function project(
         ? (value as Readonly<Record<string, unknown>>)[field]
         : undefined;
   }
+  const display =
+    selected.kind === "series" && row !== null && typeof row === "object"
+      ? parsePlotDisplay(
+          (row as Readonly<Record<string, unknown>>)[selected.name],
+        )
+      : {};
   return typeof value === "number" && Number.isFinite(value)
     ? {
         status: "ready",
         value,
+        ...display,
         time: state.time,
         identity: state.executionKey && `${state.executionKey}:${output}`,
       }

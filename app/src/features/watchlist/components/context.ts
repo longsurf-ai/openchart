@@ -33,10 +33,17 @@ export type WatchlistAction =
   | { kind: "delete-watchlist"; name: string }
   | { kind: "delete-section"; sectionId: string; name?: string };
 
+/** Display format carried by a Tea Plot output when explicit (non-inherit). */
+export type FormulaFormat = "price" | "percent" | "volume";
+
 /** One computed cell. An unavailable value is never interpreted as zero. */
 export type FormulaValue = {
   status: "loading" | "ready" | "empty" | "error";
   value?: number;
+  /** Display format carried by a Tea Plot output, when explicit. */
+  format?: FormulaFormat;
+  /** Fixed decimal places carried by a Tea Plot output, when explicit. */
+  precision?: number;
   /** Execution and output that produced this value; changes reset presentation. */
   identity?: string;
   /** UTC milliseconds of the latest evaluated bar, when available. */

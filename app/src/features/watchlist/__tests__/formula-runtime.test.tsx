@@ -8,6 +8,7 @@ import {
   Struct,
   TimestampMillisecond,
   Uint64,
+  Utf8,
 } from "apache-arrow";
 import { BehaviorSubject } from "rxjs";
 import { fromRows } from "@openchart/timeseries";
@@ -336,3 +337,103 @@ it.each([
     expect(f.values.value.wit_a?.wcl_value).not.toHaveProperty("value");
   },
 );
+
+test("projects Tea Plot format and precision metadata onto ready formula cells", () => {
+  const f = setup();
+  const plotOutputs = new Schema([
+    new Field("time", new TimestampMillisecond(), false),
+    new Field(
+      "plot",
+      new Struct([
+        new Field("series", new Float64(), true),
+        new Field("format", new Utf8(), true),
+        new Field("precision", new Float64(), true),
+      ]),
+      true,
+      new Map([
+        ["tea:write", "set"],
+        ["tea:typeId", "visual.Plot"],
+      ]),
+    ),
+  ]);
+  const plotCompiled = {
+    ...compiled,
+    definition: { ...compiled.definition, outputs: plotOutputs },
+  };
+  f.states.set("wit_a:wcl_plot", {
+    status: "ready",
+    compiled: plotCompiled,
+    time: 10,
+    data: fromRows(plotOutputs, [
+      {
+        time: 10,
+        plot: { series: 2.797711, format: "percent", precision: 2 },
+      },
+    ]),
+  });
+  f.states.set("wit_b:wcl_plot", {
+    status: "ready",
+    compiled: plotCompiled,
+    time: 10,
+    data: fromRows(plotOutputs, [
+      {
+        time: 10,
+        plot: { series: null, format: "percent", precision: 2 },
+      },
+    ]),
+  });
+  render(<FormulaRuntime watchlist={list()} values={f.values} />);
+  expect(f.values.value.wit_a?.wcl_plot).toMatchObject({
+    status: "ready",
+    value: 2.797711,
+    format: "percent",
+    precision: 2,
+  });
+  expect(f.values.value.wit_b?.wcl_plot).toEqual({
+    status: "empty",
+    time: 10,
+  });
+});
+
+test("treats Tea Plot precision 0 sentinel as host default rather than zero decimals", () => {
+  const f = setup();
+  const plotOutputs = new Schema([
+    new Field("time", new TimestampMillisecond(), false),
+    new Field(
+      "plot",
+      new Struct([
+        new Field("series", new Float64(), true),
+        new Field("format", new Utf8(), true),
+        new Field("precision", new Float64(), true),
+      ]),
+      true,
+      new Map([
+        ["tea:write", "set"],
+        ["tea:typeId", "visual.Plot"],
+      ]),
+    ),
+  ]);
+  const plotCompiled = {
+    ...compiled,
+    definition: { ...compiled.definition, outputs: plotOutputs },
+  };
+  f.states.set("wit_a:wcl_plot", {
+    status: "ready",
+    compiled: plotCompiled,
+    time: 10,
+    data: fromRows(plotOutputs, [
+      {
+        time: 10,
+        plot: { series: 0.35, format: "percent", precision: 0 },
+      },
+    ]),
+  });
+  render(<FormulaRuntime watchlist={list()} values={f.values} />);
+  expect(f.values.value.wit_a?.wcl_plot).toEqual({
+    status: "ready",
+    value: 0.35,
+    time: 10,
+    format: "percent",
+  });
+  expect(f.values.value.wit_a?.wcl_plot).not.toHaveProperty("precision");
+});

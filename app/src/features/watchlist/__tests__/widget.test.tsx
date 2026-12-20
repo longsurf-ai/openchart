@@ -21,7 +21,14 @@ import { BehaviorSubject, NEVER, Subject } from "rxjs";
 import { defineDataFrame, fromRows } from "@openchart/timeseries";
 import type { BarsView } from "@openchart/app/hooks/use-bars";
 import type { TeaLatestState } from "@openchart/app/hooks/use-tea";
-import { Schema, Field, Float64, TimestampMillisecond } from "apache-arrow";
+import {
+  Field,
+  Float64,
+  Schema,
+  Struct,
+  TimestampMillisecond,
+  Utf8,
+} from "apache-arrow";
 
 import { TooltipProvider } from "@openchart/app/components/ui/tooltip";
 import { useIntentHandler } from "@openchart/app/hooks/use-intent";
@@ -84,6 +91,43 @@ const outputs = new Schema([
   new Field("time", new TimestampMillisecond(), false),
   new Field("value", new Float64(), true, new Map([["tea:write", "set"]])),
 ]);
+const plotOutputs = new Schema([
+  new Field("time", new TimestampMillisecond(), false),
+  new Field(
+    "value",
+    new Struct([
+      new Field("series", new Float64(), true),
+      new Field("format", new Utf8(), true),
+      new Field("precision", new Float64(), true),
+    ]),
+    true,
+    new Map([
+      ["tea:write", "set"],
+      ["tea:typeId", "visual.Plot"],
+    ]),
+  ),
+]);
+const readyPlotFormula = (
+  series: number | null,
+  format: string,
+  precision: number,
+  executionKey = "initial",
+): TeaLatestState => ({
+  status: "ready",
+  executionKey,
+  compiled: {
+    declaration: null,
+    definition: {
+      parameters: [],
+      inputs: new Schema([]),
+      outputs: plotOutputs,
+      requests: {},
+    },
+  },
+  data: fromRows(plotOutputs, [
+    { time: 10, value: { series, format, precision } },
+  ]),
+});
 const readyFormula = (
   value: number,
   executionKey = "initial",
@@ -791,6 +835,50 @@ test("live bars and Tea results highlight only the latest changed digits", async
     ),
   );
   expect(await within(msft).findByText("3,000.00")).toBeInTheDocument();
+});
+
+test("percent formula columns format with precision, use persistent sign colours across updates, and keep numeric sorting", async () => {
+  formulaStates.next(
+    new Map([
+      ["wit_aapl:wcl_formula", readyPlotFormula(0, "percent", 2)],
+      ["wit_msft:wcl_formula", readyPlotFormula(-12.74646, "percent", 2)],
+      ["wit_nvda:wcl_formula", readyPlotFormula(2.797711, "percent", 2)],
+    ]),
+  );
+  const { user } = setup({ formula: true });
+  const aapl = await screen.findByRole("treeitem", { name: "AAPL" });
+  const msft = await screen.findByRole("treeitem", { name: "MSFT" });
+  const nvda = await screen.findByRole("treeitem", { name: "NVDA" });
+
+  const zeroCell = await within(aapl).findByText("0.00%");
+  const negCell = await within(msft).findByText("-12.75%");
+  const posCell = await within(nvda).findByText("+2.80%");
+
+  expect(zeroCell).toHaveClass("text-muted-foreground");
+  expect(negCell).toHaveClass("text-down");
+  expect(posCell).toHaveClass("text-up");
+
+  // Updating a negative percentage to a less negative value must keep its red sign colour.
+  act(() => {
+    formulaStates.next(
+      new Map([
+        ["wit_aapl:wcl_formula", readyPlotFormula(null, "percent", 2)],
+        ["wit_msft:wcl_formula", readyPlotFormula(-10.123, "percent", 2)],
+        ["wit_nvda:wcl_formula", readyPlotFormula(2.797711, "percent", 2)],
+      ]),
+    );
+  });
+  await waitFor(() => expect(negCell).toHaveTextContent("-10.12%"));
+  expect(negCell).toHaveClass("text-down");
+  expect(
+    within(negCell).queryAllByText(/./u, { selector: ".text-up" }),
+  ).toEqual([]);
+  expect(await within(aapl).findByText("—")).toBeInTheDocument();
+
+  // Underlying numeric values still sort correctly (NVDA +2.80% > MSFT -10.12%).
+  await user.click(screen.getByRole("columnheader", { name: "RSI" }));
+  await user.click(screen.getByRole("columnheader", { name: "RSI" }));
+  await waitFor(() => expect(rows()).toEqual(["AAPL", "Tech", "NVDA", "MSFT"]));
 });
 
 test("Formula retry works by click and Enter without opening the row in Chart", async () => {
