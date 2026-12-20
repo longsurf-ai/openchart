@@ -14,6 +14,18 @@ test("formats percentage formula values without remultiplying by 100 and keeps t
   );
   expect(formatFormula(3.456, { format: "percent", precision: 0 })).toBe("+3%");
   expect(formatFormula(1.5, { format: "percent" })).toBe("+1.50%");
+  expect(formatFormula(1.005, { format: "percent", precision: 2 })).toBe(
+    "+1.01%",
+  );
+  expect(formatFormula(-1.005, { format: "percent", precision: 2 })).toBe(
+    "-1.01%",
+  );
+  expect(formatFormula(0.00000005, { format: "percent", precision: 7 })).toBe(
+    "+0.0000001%",
+  );
+  expect(formatFormula(0.00000004, { format: "percent", precision: 7 })).toBe(
+    "0.0000000%",
+  );
 });
 
 test("honors explicit decimal precision and volume formatting while preserving default formatting", () => {
@@ -80,5 +92,21 @@ test("applies persistent sign-based colours to percentage formula cells only", (
       precision: 2,
     }),
   ).toBe("");
+  expect(
+    formulaTone({
+      status: "ready",
+      value: 0.00000005,
+      format: "percent",
+      precision: 7,
+    }),
+  ).toBe("text-up");
+  expect(
+    formulaTone({
+      status: "ready",
+      value: 0.00000004,
+      format: "percent",
+      precision: 7,
+    }),
+  ).toBe("text-muted-foreground");
   expect(formulaTone({ status: "empty", format: "percent" })).toBe("");
 });

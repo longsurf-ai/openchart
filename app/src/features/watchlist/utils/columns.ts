@@ -89,6 +89,19 @@ function cachedFormatter(
   return formatter;
 }
 
+function percentFormatter(decimals: number): Intl.NumberFormat {
+  // Format percentage-point values with `style: "unit", unit: "percent"` rather
+  // than dividing by 100 for `style: "percent"`, avoiding binary division error
+  // on rounding midpoints (e.g. `1.005 / 100 === 0.010049999999999998`).
+  return cachedFormatter(`percent:${decimals}`, {
+    style: "unit",
+    unit: "percent",
+    signDisplay: "exceptZero",
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+}
+
 /**
  * Format a finite formula result without treating missing data as zero.
  * Honors optional Tea plot `format` (`"percent"`, `"volume"`, `"price"`) and
@@ -105,14 +118,7 @@ export function formatFormula(
   const digits = normalizePrecision(options?.precision);
   if (options?.format === "percent") {
     const decimals = digits ?? 2;
-    const threshold = 0.5 * 10 ** -decimals;
-    const normalized = Math.abs(value) < threshold ? 0 : value;
-    return cachedFormatter(`percent:${decimals}`, {
-      style: "percent",
-      signDisplay: "exceptZero",
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).format(normalized / 100);
+    return percentFormatter(decimals).format(value);
   }
   if (options?.format === "volume") {
     return digits === undefined
@@ -147,15 +153,13 @@ export function formulaTone(
 ): string {
   if (cell?.status !== "ready" || cell.format !== "percent") return "";
   const value = cell.value;
-  const decimals = normalizePrecision(cell.precision) ?? 2;
-  const threshold = 0.5 * 10 ** -decimals;
-  if (
-    value === undefined ||
-    !Number.isFinite(value) ||
-    Math.abs(value) < threshold
-  )
+  if (value === undefined || !Number.isFinite(value))
     return "text-muted-foreground";
-  return value > 0 ? "text-up" : "text-down";
+  const decimals = normalizePrecision(cell.precision) ?? 2;
+  const parts = percentFormatter(decimals).formatToParts(value);
+  if (parts.some((part) => part.type === "plusSign")) return "text-up";
+  if (parts.some((part) => part.type === "minusSign")) return "text-down";
+  return "text-muted-foreground";
 }
 
 const compact = new Intl.NumberFormat(undefined, {

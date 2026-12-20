@@ -40,10 +40,12 @@ function parsePlotDisplay(plot: unknown): {
     record.format === "price"
       ? record.format
       : undefined;
+  // Tea's `plot()` defaults `precision` to 0 when omitted to mean "leave decimal
+  // precision to the host", so only positive integers override the host default.
   const precision =
     typeof record.precision === "number" &&
     Number.isInteger(record.precision) &&
-    record.precision >= 0 &&
+    record.precision > 0 &&
     record.precision <= 20
       ? record.precision
       : undefined;
