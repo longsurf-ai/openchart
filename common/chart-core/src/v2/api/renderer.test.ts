@@ -103,6 +103,70 @@ describe("createRenderer", () => {
     return { renderer, state };
   }
 
+  it("aligns both layers across DPR changes and merges cursor frames", () => {
+    let callback: FrameRequestCallback | undefined;
+    rafSpy.mockImplementation((cb) => {
+      callback = cb;
+      return 1;
+    });
+    const base = { scale: vi.fn() };
+    const cursor = { scale: vi.fn() };
+    getContextSpy.mockReturnValueOnce(base).mockReturnValueOnce(cursor);
+    Object.defineProperty(window, "devicePixelRatio", { value: 2 });
+    const { renderer, state } = createRendererHarness();
+    const canvas = renderer.canvas;
+    const container = canvas.parentElement!;
+    const overlay = container.querySelectorAll("canvas")[1]!;
+    expect(container.firstChild).toBe(canvas);
+    expect(overlay.style.position).toBe("absolute");
+    expect(overlay.style.pointerEvents).toBe("none");
+    expect(overlay.style.left).toBe("0px");
+    expect(overlay.style.top).toBe("0px");
+    expect(overlay.width).toBe(state.config.chart.dimensions.width * 2);
+    expect(overlay.height).toBe(canvas.height);
+    expect(overlay.style.width).toBe(canvas.style.width);
+    expect(cursor.scale).toHaveBeenCalledWith(2, 2);
+
+    renderer.render("light");
+    renderer.render("cursor");
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    callback?.(0);
+    expect(vi.mocked(repaint).mock.calls[0]![2].chart).toBe("light");
+
+    Object.defineProperty(window, "devicePixelRatio", { value: 1.5 });
+    state.config.chart.dimensions.width = 320;
+    state.config.chart.dimensions.height = 240;
+    renderer.render("cursor");
+    renderer.scheduleResize(320, 240);
+    expect(overlay.style.width).toBe("320px");
+    expect(overlay.style.height).toBe("240px");
+    expect(rafSpy).toHaveBeenCalledTimes(2);
+    callback?.(0);
+    expect(vi.mocked(repaint).mock.calls[1]![2].chart).toBe("full");
+    for (const layer of [canvas, overlay]) {
+      expect(layer.width).toBe(480);
+      expect(layer.height).toBe(360);
+    }
+    for (const context of [base, cursor]) {
+      expect(context.scale).toHaveBeenLastCalledWith(1.5, 1.5);
+    }
+    renderer.dispose();
+    expect(container.childElementCount).toBe(0);
+    expect(container.style.position).toBe("");
+  });
+
+  it("retains the interaction canvas when the overlay has no context", () => {
+    getContextSpy
+      .mockReturnValueOnce({ scale: vi.fn() })
+      .mockReturnValueOnce(null);
+    const { renderer } = createRendererHarness();
+    const events = eventsMocks.setupEvents.mock.calls.at(-1)![0];
+    expect(events.canvas).toBe(renderer.canvas);
+    expect(events.getRuntime().overlayCtx).toBeUndefined();
+    expect(renderer.canvas.parentElement!.childElementCount).toBe(1);
+    renderer.dispose();
+  });
+
   it("owns transient visuals per source and detaches every remaining source on disposal", () => {
     const { renderer } = createRendererHarness();
     const first = {

@@ -160,6 +160,43 @@ function createChartExplainDragScenario(input?: { toolLocked?: boolean }) {
 }
 
 describe("setupEvents", () => {
+  it("requests cursor frames until series hover or focus changes", () => {
+    const state = createState({
+      series: { main: { type: "Line", data: [{ time: 1, value: 100 }] } },
+    });
+    const canvas = createCanvas();
+    const runtime = { canvas, seriesPrimitives: new Map() } as RuntimeState;
+    const levels: string[] = [];
+    const cleanup = setupEvents({
+      canvas,
+      getState: () => state,
+      setState: (mutator) => mutator(state),
+      getRuntime: () => runtime,
+      scheduleRender: (level) => levels.push(level),
+    });
+    const move = (clientX: number) => {
+      canvas.dispatchEvent(
+        new MouseEvent("mousemove", { clientX, clientY: 80 }),
+      );
+    };
+    try {
+      move(100);
+      move(110);
+      expect(levels).toEqual(["cursor", "cursor"]);
+      state.hoveredSeriesId = "main";
+      move(120);
+      expect(levels.at(-1)).toBe("light");
+      state.lockedSeriesId = "main";
+      move(130);
+      expect(state.focusedSeriesId).toBe("main");
+      expect(levels.at(-1)).toBe("light");
+      move(140);
+      expect(levels.at(-1)).toBe("cursor");
+    } finally {
+      cleanup();
+    }
+  });
+
   it.each([
     ["Line", "Line", "Histogram"],
     ["Histogram", "Line", "Line"],
