@@ -247,6 +247,10 @@ it("updates transient geometry before its first background paint and after a pan
 
 it("primitive labels see every series' current ink and reuse it only on cursor paints", () => {
   const fixture = createFixture("Candlestick");
+  // Cursor paints reuse the base only when the crosshair has its own canvas.
+  fixture.runtime.overlayCtx = createCanvas(1000, 600).getContext(
+    "2d",
+  ) as unknown as CanvasRenderingContext2D;
   ChartStateUtils.applyYAxisOptions(fixture.state, "right", {
     autoScale: false,
     visibleExtent: { min: 150, max: 350 },

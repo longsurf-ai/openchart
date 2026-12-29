@@ -150,6 +150,8 @@ export interface RuntimeState {
   crosshairPaint?: {
     data: { id: string; rows: unknown[]; length: number }[];
     range: { from: number; to: number };
+    /** When a painted session countdown next changes; the base is stale from then. */
+    staleAt: number;
     draw: (state: Chart.State, ctx: CanvasRenderingContext2D) => void;
   };
   ctx: CanvasRenderingContext2D;
@@ -2274,6 +2276,7 @@ export function repaint(
     overlayCtx &&
     crosshairPaint &&
     !state.measurement &&
+    Date.now() < crosshairPaint.staleAt &&
     crosshairPaint.data.length === ChartStateModel.seriesIds(state).length &&
     crosshairPaint.data.every(
       ({ id, rows, length }) =>
@@ -3967,10 +3970,16 @@ export function repaint(
     return `${String(hours).padStart(2, "0")}:${mm}:${ss}`;
   };
 
+  let countdownStaleAt = Infinity;
   const formatCountdown = (targetSec: number): string | undefined => {
     const remainingMs = targetSec * 1000 - Date.now();
     if (!Number.isFinite(remainingMs) || remainingMs <= 0) return undefined;
-    return formatDuration(Math.floor(remainingMs / 1000));
+    const seconds = Math.floor(remainingMs / 1000);
+    countdownStaleAt = Math.min(
+      countdownStaleAt,
+      (targetSec - seconds) * 1000 + 1,
+    );
+    return formatDuration(seconds);
   };
 
   const isExtendedSession = (
@@ -4775,6 +4784,7 @@ export function repaint(
           length: data.length,
         })),
         range,
+        staleAt: countdownStaleAt,
         draw: drawCrosshair,
       };
     }

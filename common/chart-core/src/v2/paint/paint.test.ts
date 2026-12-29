@@ -116,6 +116,35 @@ it("moves and hides crosshair tags without repainting base geometry", () => {
   expect(paint("cursor").stages).toEqual([]);
 });
 
+it("repaints the base when a visible session countdown changes", () => {
+  vi.useFakeTimers();
+  try {
+    const now = 1_800_000_000_000;
+    vi.setSystemTime(now);
+    const { state, runtime, paint } = cursorChart();
+    state.session = { main: { phase: "closed", nextOpenAt: now / 1000 + 300 } };
+    const labels = vi.spyOn(runtime.ctx, "fillText");
+    const painted = () => labels.mock.calls.map(([text]) => text);
+    paint("full");
+    expect(painted()).toContain("Opens 05:00");
+
+    vi.setSystemTime(now + 10_000);
+    labels.mockClear();
+    expect(paint("cursor").stages).toContain("canvas.clear");
+    expect(painted()).toContain("Opens 04:50");
+
+    // Within the same displayed second only the overlay moves.
+    vi.setSystemTime(now + 10_001);
+    paint("cursor");
+    vi.setSystemTime(now + 10_900);
+    labels.mockClear();
+    expect(paint("cursor").stages).toEqual([]);
+    expect(labels).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("draws both crosshair lines on the overlay without caching empty series", () => {
   const { state, runtime, overlayCtx, paint } = cursorChart();
   paint("full");
