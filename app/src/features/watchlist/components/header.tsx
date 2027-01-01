@@ -8,7 +8,8 @@ import {
   Trash2,
   Settings2,
 } from "lucide-react";
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
+import { useStore } from "zustand";
 
 import { Badge } from "@openchart/app/components/ui/badge";
 import { Button } from "@openchart/app/components/ui/button";
@@ -18,9 +19,15 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@openchart/app/components/ui/dropdown";
+import { Input } from "@openchart/app/components/ui/input";
 import {
   Tooltip,
   TooltipContent,
@@ -29,6 +36,7 @@ import {
 import { useWidget } from "@openchart/app/hooks/use-widget";
 
 import type { Watchlist } from "../api/queries";
+import { setFormulaDisplay } from "../stores/view";
 import { COLUMNS, columnTitle } from "../utils/columns";
 import { METRICS, toggleColumn, toggleColumnVisibility } from "../utils/tree";
 import { useWatchlistPlacement, WatchlistPromptEditor } from "./context";
@@ -61,6 +69,106 @@ function Action({
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/** Per-column Default or Percentage display. Percentage starts at two decimals. */
+function FormulaDisplayMenu({
+  columnId,
+  title,
+}: {
+  columnId: string;
+  title: string;
+}) {
+  const { view } = useWatchlistPlacement();
+  const display = useStore(view, (state) => state.formulaDisplay[columnId]);
+  const choose = (value: string) => {
+    if (value === "percentage")
+      setFormulaDisplay(view, columnId, {
+        style: "percentage",
+        decimals: display?.decimals ?? 2,
+      });
+    else setFormulaDisplay(view, columnId);
+  };
+  // An unsaved entry, such as a cleared field. Leaving the field restores the saved precision.
+  const [draft, setDraft] = useState<string>();
+  const decimalsInput = useRef<HTMLInputElement>(null);
+  const decimalsId = `formula-decimals-${columnId}`;
+  return (
+    <DropdownMenuSub onOpenChange={() => setDraft(undefined)}>
+      <DropdownMenuSubTrigger
+        aria-label={`Display for ${title}`}
+        className="shrink-0 px-2"
+      >
+        Display
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="min-w-44">
+        <DropdownMenuRadioGroup
+          value={display ? "percentage" : "default"}
+          onValueChange={choose}
+        >
+          <DropdownMenuRadioItem
+            value="default"
+            onSelect={(event) => {
+              event.preventDefault();
+              choose("default");
+            }}
+          >
+            Default
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem
+            value="percentage"
+            onKeyDown={(event) => {
+              if (display && event.key === "ArrowDown") {
+                event.preventDefault();
+                decimalsInput.current?.focus();
+              }
+            }}
+            onSelect={(event) => {
+              event.preventDefault();
+              choose("percentage");
+            }}
+          >
+            Percentage
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+          <label className="text-sm" htmlFor={decimalsId}>
+            Decimals
+          </label>
+          <Input
+            ref={decimalsInput}
+            id={decimalsId}
+            aria-label={`Decimals for ${title}`}
+            className="h-8 w-16 tabular-nums"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={20}
+            step={1}
+            disabled={!display}
+            value={draft ?? display?.decimals ?? 2}
+            onBlur={() => setDraft(undefined)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" && event.key !== "Tab")
+                event.stopPropagation();
+            }}
+            onChange={(event) => {
+              if (!display) return;
+              const entry = event.currentTarget.value;
+              setDraft(entry);
+              const decimals = Number(entry);
+              if (entry === "" || !Number.isInteger(decimals)) return;
+              setFormulaDisplay(view, columnId, {
+                style: "percentage",
+                decimals,
+              });
+            }}
+          />
+        </div>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }
 
@@ -201,6 +309,10 @@ export function WatchlistHeader({
                           Formula
                         </Badge>
                       </DropdownMenuCheckboxItem>
+                      <FormulaDisplayMenu
+                        columnId={column.id}
+                        title={columnTitle(column)}
+                      />
                       <DropdownMenuItem
                         aria-label={`Settings for ${columnTitle(column)}`}
                         className="shrink-0 px-2"

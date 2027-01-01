@@ -51,7 +51,9 @@ import type { WatchlistView } from "../stores/view";
 import {
   columnTitle,
   formatFormula,
+  formatFormulaPercent,
   formatMetric,
+  formulaTone,
   metricTone,
 } from "../utils/columns";
 import {
@@ -562,7 +564,8 @@ function MetricCells({
     retry: () => void;
   };
 }) {
-  const { replaceSymbol } = useWatchlistPlacement();
+  const { replaceSymbol, view } = useWatchlistPlacement();
+  const formulaDisplay = useStore(view, (state) => state.formulaDisplay);
   const formulas = useFormulaCells(item.id);
   const retired =
     quoteError?.error._tag === "FeedError" &&
@@ -591,32 +594,40 @@ function MetricCells({
     }
     if (column.metric.kind === "formula") {
       const cell = formulas?.[column.id];
+      const display = formulaDisplay[column.id];
       const text =
         cell?.status === "error"
           ? "Error"
           : cell?.status === "empty"
             ? "—"
             : cell?.status === "ready"
-              ? formatFormula(cell.value)
+              ? display
+                ? formatFormulaPercent(cell.value, display.decimals)
+                : formatFormula(cell.value)
               : "…";
       const time =
         cell?.time !== undefined && Number.isFinite(cell.time)
           ? new Date(cell.time).toLocaleString()
           : undefined;
+      const latest =
+        cell?.status === "ready" && time ? `Latest bar · ${time}` : undefined;
       const title =
         cell?.status === "error"
           ? cell.error
           : cell?.status === "empty"
             ? `No value for the latest bar${time ? ` · ${time}` : ""}`
-            : cell?.status === "ready" && time
-              ? `Latest bar · ${time}`
-              : undefined;
+            : cell?.status === "ready" && display
+              ? // High precision can outgrow the fixed track, so hover shows it all.
+                [text, latest].filter(Boolean).join(" · ")
+              : latest;
       return (
         <span
           key={column.id}
           className={cn(
             "truncate pr-3 text-right tabular-nums",
             cell?.status === "error" && "text-destructive",
+            // The whole percentage cell follows the raw sign, including zero as neutral.
+            cell?.status === "ready" && display && formulaTone(cell.value),
           )}
           title={title}
         >
@@ -632,13 +643,16 @@ function MetricCells({
             >
               {text}
             </Button>
-          ) : cell?.status === "ready" && cell.value !== undefined ? (
+          ) : cell?.status === "ready" &&
+            cell.value !== undefined &&
+            !display ? (
             <LiveNumber
               key={`${providerListingKey(item)}:${column.metric.output}:${cell.identity}`}
               value={cell.value}
               text={text}
             />
           ) : (
+            // Percentage text is not LiveNumber, so -13 becoming -12 stays red.
             text
           )}
         </span>

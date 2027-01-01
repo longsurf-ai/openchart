@@ -70,6 +70,51 @@ export function formatFormula(value: number | undefined): string {
     : smallPrice.format(value);
 }
 
+const percentageFormatters = new Map<string, Intl.NumberFormat>();
+
+/**
+ * Format Tea percentage points in the application locale. 2.8 with two decimals
+ * is +2.80% in English because the formatter receives value / 100. Fraction
+ * digits are fixed and equal; every non-zero value keeps its sign, even when it
+ * rounds to zero. Missing or non-finite values stay a dash. Pure display, with no storage or cleanup.
+ * @example formatFormulaPercent(2.8, 2)
+ */
+export function formatFormulaPercent(
+  value: number | undefined,
+  decimals: number,
+): string {
+  if (value === undefined || !Number.isFinite(value)) return "—";
+  const digits = Number.isInteger(decimals)
+    ? Math.min(20, Math.max(0, decimals))
+    : 2;
+  const language =
+    typeof navigator === "undefined" ? "" : navigator.language.trim();
+  const locale = language || undefined;
+  const signDisplay = value === 0 ? "never" : "always";
+  const key = `${locale ?? ""}:${digits}:${signDisplay}`;
+  let formatter = percentageFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: "percent",
+      signDisplay,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    percentageFormatters.set(key, formatter);
+  }
+  // Shift the decimal exponent without rounding the quotient to binary64.
+  const [coefficient, exponent] = value.toExponential().split("e");
+  // ES2022 typings omit the decimal string overload supported by the runtime.
+  const format = formatter.format as (value: number | string) => string;
+  return format(`${coefficient}e${Number(exponent) - 2}`);
+}
+
+/** Colour a percentage formula from the raw value's sign. Zero stays neutral. @example formulaTone(-12.75) */
+export function formulaTone(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value) || value === 0) return "";
+  return value > 0 ? "text-up" : "text-down";
+}
+
 const compact = new Intl.NumberFormat(undefined, {
   notation: "compact",
   maximumFractionDigits: 2,
