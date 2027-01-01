@@ -6,6 +6,10 @@ import { METRICS } from "../utils/tree";
 import type { Watchlist } from "../api/queries";
 
 const direction = z.enum(["asc", "desc"]);
+const percentageDisplay = z.object({
+  style: z.literal("percentage"),
+  decimals: z.number().int().min(0).max(20),
+});
 const viewState = z.object({
   selectedWatchlistId: z.string().optional(),
   collapsed: z.array(z.string()).default([]),
@@ -16,8 +20,12 @@ const viewState = z.object({
     .catch(null),
   // Version 1 named a metric. Resolve it only after the selected list loads.
   legacySort: z.object({ metric: z.enum(METRICS), direction }).optional(),
+  // Missing on saved version-2 views, so those keep selection, collapse, and sort.
+  formulaDisplay: z.record(z.string(), percentageDisplay).default({}).catch({}),
 });
 
+/** Percentage formatting for one formula column. Default formatting stores nothing. */
+export type FormulaDisplay = z.infer<typeof percentageDisplay>;
 /** One placement's presentation; losing it only returns the view to its default. */
 export type WatchlistView = z.infer<typeof viewState>;
 /** A placement-scoped view store. */
@@ -53,7 +61,42 @@ export function migrateWatchlistSort(
   }
 }
 
-/** One persisted local store per placement. Version 1 preserves selection and collapsed sections while deferring metric-to-ID resolution. @example const [view] = useState(() => createWatchlistViewStore(placementId)); */
+/**
+ * Remember one formula column's percentage display, or clear it when `display`
+ * is omitted. Clearing restores that column's default formatting without
+ * changing any other column, the selection, collapse, or sort. Precision
+ * outside 0–20 is ignored. The placement store persists the map locally.
+ * @example setFormulaDisplay(view, "wcl_7d", { style: "percentage", decimals: 2 })
+ */
+export function setFormulaDisplay(
+  view: WatchlistViewStore,
+  columnId: string,
+  display?: FormulaDisplay,
+) {
+  const current = view.getState().formulaDisplay;
+  if (!display) {
+    if (!(columnId in current)) return;
+    const next = { ...current };
+    delete next[columnId];
+    view.setState({ formulaDisplay: next });
+    return;
+  }
+  if (
+    !Number.isInteger(display.decimals) ||
+    display.decimals < 0 ||
+    display.decimals > 20
+  )
+    return;
+  if (current[columnId]?.decimals === display.decimals) return;
+  view.setState({
+    formulaDisplay: {
+      ...current,
+      [columnId]: { style: "percentage", decimals: display.decimals },
+    },
+  });
+}
+
+/** One persisted local store per placement. Version 1 preserves selection and collapsed sections while deferring metric-to-ID resolution. Saved version 2 views keep selection, collapse, and sort; formula display defaults to empty. @example const [view] = useState(() => createWatchlistViewStore(placementId)); */
 export function createWatchlistViewStore(placementId: string) {
   return createStore<WatchlistView>()(
     persist(() => viewState.parse({}), {

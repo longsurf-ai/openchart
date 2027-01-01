@@ -1,5 +1,5 @@
 /// <reference types="vitest/jsdom" />
-// Purpose: Prove the Watchlist widget renders its tree, live metrics, collapse, sort, row removal through the Resource, and raises ViewChart for rows.
+// Purpose: Prove the Watchlist widget renders its tree, live metrics, collapse, sort, row removal through the Resource, formula percentage display, and raises ViewChart for rows.
 import { defineId } from "@openchart/identifier";
 import {
   BarColumns,
@@ -85,7 +85,7 @@ const outputs = new Schema([
   new Field("value", new Float64(), true, new Map([["tea:write", "set"]])),
 ]);
 const readyFormula = (
-  value: number,
+  value: number | null,
   executionKey = "initial",
 ): TeaLatestState => ({
   status: "ready",
@@ -110,6 +110,7 @@ const closes: Record<string, [number, number]> = {
   AAPL: [0.83, 0.8127],
   MSFT: [400, 396],
   NVDA: [100, 110],
+  IBM: [50, 55],
 };
 
 // Query results keep their identity across renders, as the real hooks do.
@@ -185,6 +186,7 @@ function setup(
     paged?: boolean;
     formula?: boolean;
     history?: boolean;
+    extra?: boolean;
   } = {},
 ) {
   const watchlist = {
@@ -227,7 +229,10 @@ function setup(
     sections: [
       {
         id: "wsc_plain",
-        items: [{ id: "wit_aapl", ...listing("AAPL") }],
+        items: [
+          { id: "wit_aapl", ...listing("AAPL") },
+          ...(options.extra ? [{ id: "wit_ibm", ...listing("IBM") }] : []),
+        ],
         sections: [],
       },
       {
@@ -855,4 +860,188 @@ test("retired quote opens explicit source selection and saves only that row's ma
     }),
   );
   expect(viewed).not.toHaveBeenCalled();
+});
+
+function mockLanguage(language: string) {
+  const own = Object.getOwnPropertyDescriptor(navigator, "language");
+  Object.defineProperty(navigator, "language", {
+    configurable: true,
+    get: () => language,
+  });
+  return () => {
+    if (own) Object.defineProperty(navigator, "language", own);
+    else Reflect.deleteProperty(navigator, "language");
+  };
+}
+
+async function openFormulaDisplay(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+) {
+  if (!screen.queryByRole("menuitem", { name: `Display for ${title}` }))
+    await user.click(screen.getByRole("button", { name: "Columns" }));
+  const trigger = screen.getByRole("menuitem", {
+    name: `Display for ${title}`,
+  });
+  act(() => trigger.focus());
+  await user.keyboard("{ArrowRight}");
+  await screen.findByRole("menuitemradio", { name: "Percentage" });
+}
+
+async function chooseFormulaDisplay(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+  choice: "Percentage" | "Default",
+) {
+  if (!screen.queryByRole("menuitemradio", { name: choice }))
+    await openFormulaDisplay(user, title);
+  const item = screen.getByRole("menuitemradio", { name: choice });
+  act(() => item.focus());
+  await user.keyboard("{Enter}");
+}
+
+async function closeMenus(user: ReturnType<typeof userEvent.setup>) {
+  for (
+    let attempt = 0;
+    attempt < 3 && screen.queryAllByRole("menu").length > 0;
+    attempt += 1
+  )
+    await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryAllByRole("menu")).toHaveLength(0));
+}
+
+test("percentage display formats Tea points, colours the whole cell, and leaves empty values blank", async () => {
+  const restore = mockLanguage("en-US");
+  try {
+    formulaStates.next(
+      new Map([
+        ["wit_aapl:wcl_formula", readyFormula(2.8)],
+        ["wit_msft:wcl_formula", readyFormula(-12.75)],
+        ["wit_nvda:wcl_formula", readyFormula(0)],
+        ["wit_ibm:wcl_formula", readyFormula(null)],
+      ]),
+    );
+    const { user } = setup({ formula: true, extra: true });
+    const ibm = await screen.findByRole("treeitem", { name: "IBM" });
+    await waitFor(() =>
+      expect(within(ibm).getByText("55.00")).toBeInTheDocument(),
+    );
+    await openFormulaDisplay(user, "RSI");
+    const decimals = screen.getByRole("spinbutton", {
+      name: "Decimals for RSI",
+    });
+    expect(decimals).toBeDisabled();
+    expect(decimals).toHaveValue(2);
+    await chooseFormulaDisplay(user, "RSI", "Percentage");
+    expect(
+      screen.getByRole("spinbutton", { name: "Decimals for RSI" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("spinbutton", { name: "Decimals for RSI" }),
+    ).toHaveValue(2);
+    await closeMenus(user);
+
+    const aapl = screen.getByRole("treeitem", { name: "AAPL" });
+    const msft = screen.getByRole("treeitem", { name: "MSFT" });
+    const nvda = screen.getByRole("treeitem", { name: "NVDA" });
+    const up = await within(aapl).findByText("+2.80%");
+    const down = await within(msft).findByText("-12.75%");
+    const zero = await within(nvda).findByText("0.00%");
+    expect(up).toHaveClass("text-up");
+    expect(down).toHaveClass("text-down");
+    expect(zero).not.toHaveClass("text-up");
+    expect(zero).not.toHaveClass("text-down");
+    expect(within(ibm).getAllByText("—")).toHaveLength(1);
+
+    const show = (value: number) => {
+      act(() => {
+        formulaStates.next(
+          new Map([
+            ["wit_aapl:wcl_formula", readyFormula(2.8)],
+            ["wit_msft:wcl_formula", readyFormula(value)],
+            ["wit_nvda:wcl_formula", readyFormula(0)],
+            ["wit_ibm:wcl_formula", readyFormula(null)],
+          ]),
+        );
+      });
+    };
+    show(1.005);
+    expect(await within(msft).findByText("+1.01%")).toBeInTheDocument();
+    show(-13);
+    expect(await within(msft).findByText("-13.00%")).toHaveClass("text-down");
+    show(-12);
+    const eased = await within(msft).findByText("-12.00%");
+    expect(eased).toHaveClass("text-down");
+    expect(eased).not.toHaveClass("text-up");
+
+    await chooseFormulaDisplay(user, "RSI", "Default");
+    await closeMenus(user);
+    expect(within(aapl).queryByText("+2.80%")).not.toBeInTheDocument();
+    expect(await within(aapl).findByText("2.80")).not.toHaveClass("text-up");
+    expect(within(msft).getByText("-12.00")).not.toHaveClass("text-down");
+    expect(within(ibm).getAllByText("—")).toHaveLength(1);
+  } finally {
+    restore();
+  }
+});
+
+test("percentage precision rounds text while sorting keeps the underlying numbers", async () => {
+  const restore = mockLanguage("en-US");
+  try {
+    formulaStates.next(
+      new Map([
+        ["wit_msft:wcl_formula", readyFormula(12.4)],
+        ["wit_nvda:wcl_formula", readyFormula(12.2)],
+      ]),
+    );
+    const { user } = setup({ formula: true });
+    await screen.findByRole("treeitem", { name: "NVDA" });
+    await openFormulaDisplay(user, "RSI");
+    await user.keyboard("{ArrowDown}");
+    expect(
+      screen.getByRole("menuitemradio", { name: "Percentage" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const decimals = screen.getByRole("spinbutton", {
+      name: "Decimals for RSI",
+    });
+    expect(decimals).toHaveValue(2);
+    await user.keyboard("{ArrowDown}");
+    expect(decimals).toHaveFocus();
+    await user.keyboard("{Control>}a{/Control}0");
+    expect(decimals).toHaveValue(0);
+    await closeMenus(user);
+    await waitFor(() => expect(screen.getAllByText("+12%")).toHaveLength(2));
+    expect(screen.queryByText("+12.40%")).not.toBeInTheDocument();
+    expect(screen.queryByText("+12.20%")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("columnheader", { name: "RSI" }));
+    await waitFor(() =>
+      expect(rows()).toEqual(["AAPL", "Tech", "NVDA", "MSFT"]),
+    );
+  } finally {
+    restore();
+  }
+});
+
+test("percentage display uses the application locale's decimal separator", async () => {
+  const restore = mockLanguage("de-DE");
+  try {
+    formulaStates.next(
+      new Map([
+        ["wit_aapl:wcl_formula", readyFormula(2.8)],
+        ["wit_msft:wcl_formula", readyFormula(-12.75)],
+      ]),
+    );
+    const { user } = setup({ formula: true });
+    await screen.findByRole("treeitem", { name: "MSFT" });
+    await openFormulaDisplay(user, "RSI");
+    await chooseFormulaDisplay(user, "RSI", "Percentage");
+    await closeMenus(user);
+    const aapl = screen.getByRole("treeitem", { name: "AAPL" });
+    const msft = screen.getByRole("treeitem", { name: "MSFT" });
+    expect(await within(aapl).findByText("+2,80 %")).toBeInTheDocument();
+    expect(within(msft).getByText("-12,75 %")).toBeInTheDocument();
+  } finally {
+    restore();
+  }
 });
