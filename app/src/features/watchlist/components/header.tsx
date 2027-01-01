@@ -90,10 +90,12 @@ function FormulaDisplayMenu({
       });
     else setFormulaDisplay(view, columnId);
   };
+  // An unsaved entry, such as a cleared field. Leaving the field restores the saved precision.
+  const [draft, setDraft] = useState<string>();
   const decimalsInput = useRef<HTMLInputElement>(null);
   const decimalsId = `formula-decimals-${columnId}`;
   return (
-    <DropdownMenuSub>
+    <DropdownMenuSub onOpenChange={() => setDraft(undefined)}>
       <DropdownMenuSubTrigger
         aria-label={`Display for ${title}`}
         className="shrink-0 px-2"
@@ -146,15 +148,18 @@ function FormulaDisplayMenu({
             max={20}
             step={1}
             disabled={!display}
-            value={display?.decimals ?? 2}
+            value={draft ?? display?.decimals ?? 2}
+            onBlur={() => setDraft(undefined)}
             onKeyDown={(event) => {
               if (event.key !== "Escape" && event.key !== "Tab")
                 event.stopPropagation();
             }}
             onChange={(event) => {
               if (!display) return;
-              const decimals = Number(event.currentTarget.value);
-              if (!Number.isInteger(decimals)) return;
+              const entry = event.currentTarget.value;
+              setDraft(entry);
+              const decimals = Number(entry);
+              if (entry === "" || !Number.isInteger(decimals)) return;
               setFormulaDisplay(view, columnId, {
                 style: "percentage",
                 decimals,

@@ -1045,3 +1045,81 @@ test("percentage display uses the application locale's decimal separator", async
     restore();
   }
 });
+
+test("a return that rounds to zero keeps its sign at the selected precision", async () => {
+  const restore = mockLanguage("en-US");
+  try {
+    formulaStates.next(
+      new Map([
+        ["wit_aapl:wcl_formula", readyFormula(0.004)],
+        ["wit_msft:wcl_formula", readyFormula(-0.004)],
+        ["wit_nvda:wcl_formula", readyFormula(0)],
+      ]),
+    );
+    const { user } = setup({ formula: true });
+    await screen.findByRole("treeitem", { name: "NVDA" });
+    await chooseFormulaDisplay(user, "RSI", "Percentage");
+    await closeMenus(user);
+    const cell = (name: string) =>
+      within(screen.getByRole("treeitem", { name }));
+    expect(await cell("AAPL").findByText("+0.00%")).toHaveClass("text-up");
+    expect(cell("MSFT").getByText("-0.00%")).toHaveClass("text-down");
+    expect(cell("NVDA").getByText("0.00%")).toBeInTheDocument();
+  } finally {
+    restore();
+  }
+});
+
+test("clearing Decimals keeps the saved precision until a new one is entered", async () => {
+  const restore = mockLanguage("en-US");
+  try {
+    formulaStates.next(new Map([["wit_aapl:wcl_formula", readyFormula(2.8)]]));
+    const { user } = setup({ formula: true });
+    const aapl = await screen.findByRole("treeitem", { name: "AAPL" });
+    await chooseFormulaDisplay(user, "RSI", "Percentage");
+    const decimals = () =>
+      screen.getByRole("spinbutton", { name: "Decimals for RSI" });
+    act(() => decimals().focus());
+    await user.keyboard("{Control>}a{/Control}{Backspace}");
+    expect(decimals()).toHaveValue(null);
+    await closeMenus(user);
+    expect(await within(aapl).findByText("+2.80%")).toBeInTheDocument();
+
+    await openFormulaDisplay(user, "RSI");
+    expect(decimals()).toHaveValue(2);
+    act(() => decimals().focus());
+    await user.keyboard("{Control>}a{/Control}{Backspace}3");
+    expect(decimals()).toHaveValue(3);
+    await closeMenus(user);
+    expect(await within(aapl).findByText("+2.800%")).toBeInTheDocument();
+  } finally {
+    restore();
+  }
+});
+
+test("a percentage cell's tooltip holds the full value a narrow column cuts off", async () => {
+  const restore = mockLanguage("en-US");
+  try {
+    formulaStates.next(
+      new Map([["wit_aapl:wcl_formula", { ...readyFormula(2.8), time: 10 }]]),
+    );
+    const { user } = setup({ formula: true });
+    const aapl = await screen.findByRole("treeitem", { name: "AAPL" });
+    const before = await within(aapl).findByText("2.80");
+    const time = before.getAttribute("title") ?? "";
+    expect(time).toMatch(/^Latest bar · /);
+    await chooseFormulaDisplay(user, "RSI", "Percentage");
+    act(() =>
+      screen.getByRole("spinbutton", { name: "Decimals for RSI" }).focus(),
+    );
+    await user.keyboard("{Control>}a{/Control}20");
+    await closeMenus(user);
+    const full = "+2.80000000000000000000%";
+    expect(await within(aapl).findByText(full)).toHaveAttribute(
+      "title",
+      `${full} · ${time}`,
+    );
+  } finally {
+    restore();
+  }
+});

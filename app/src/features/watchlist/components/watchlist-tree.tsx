@@ -609,14 +609,17 @@ function MetricCells({
         cell?.time !== undefined && Number.isFinite(cell.time)
           ? new Date(cell.time).toLocaleString()
           : undefined;
+      const latest =
+        cell?.status === "ready" && time ? `Latest bar · ${time}` : undefined;
       const title =
         cell?.status === "error"
           ? cell.error
           : cell?.status === "empty"
             ? `No value for the latest bar${time ? ` · ${time}` : ""}`
-            : cell?.status === "ready" && time
-              ? `Latest bar · ${time}`
-              : undefined;
+            : cell?.status === "ready" && display
+              ? // High precision can outgrow the fixed track, so hover shows it all.
+                [text, latest].filter(Boolean).join(" · ")
+              : latest;
       return (
         <span
           key={column.id}

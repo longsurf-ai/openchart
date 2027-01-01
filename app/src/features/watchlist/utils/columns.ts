@@ -75,8 +75,8 @@ const percentageFormatters = new Map<string, Intl.NumberFormat>();
 /**
  * Format Tea percentage points in the application locale. 2.8 with two decimals
  * is +2.80% in English because the formatter receives value / 100. Fraction
- * digits are fixed and equal; every non-zero value keeps its sign. Missing or
- * non-finite values stay a dash. Pure display, with no storage or cleanup.
+ * digits are fixed and equal; every non-zero value keeps its sign, even when it
+ * rounds to zero. Missing or non-finite values stay a dash. Pure display, with no storage or cleanup.
  * @example formatFormulaPercent(2.8, 2)
  */
 export function formatFormulaPercent(
@@ -90,12 +90,13 @@ export function formatFormulaPercent(
   const language =
     typeof navigator === "undefined" ? "" : navigator.language.trim();
   const locale = language || undefined;
-  const key = `${locale ?? ""}:${digits}`;
+  const signDisplay = value === 0 ? "never" : "always";
+  const key = `${locale ?? ""}:${digits}:${signDisplay}`;
   let formatter = percentageFormatters.get(key);
   if (!formatter) {
     formatter = new Intl.NumberFormat(locale, {
       style: "percent",
-      signDisplay: "exceptZero",
+      signDisplay,
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
     });
